@@ -1,4 +1,4 @@
-# Build an app with Dune 1.3.0
+# Build an app with Dune 1.4.0
 
 [First frame](#draw-your-first-frame) · [Recipes](#recipes) · [API by name](Reference/README.md) · [Examples](../Examples/README.md) · [Platform support](Development/Roadmap.md#native-evidence)
 
@@ -21,7 +21,7 @@ add_executable(FirstFrame Main.cpp)
 target_link_libraries(FirstFrame PRIVATE Dune::Renderer)
 ```
 
-With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.3 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
+With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.4 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
 
 ### Open a window and draw
 
@@ -107,6 +107,7 @@ Build/Presets/formats/Examples/DuneDataFormatsSettings
 | [Locate settings](Modules/Core.md#find-a-settings-directory) | `<Dune/Core.hpp>` · `Dune::Core` | `core` · [DuneCoreSettings](../Examples/Core/Settings.cpp) | Prints a path without creating it. Use `--save` only to create an example file. Check directory access on failure. |
 | [Sample a timeline](Modules/Values.md) | `<Dune/Core/Animation.hpp>` · `Dune::Core` | `core` · [DuneAnimationKeyframes](../Examples/Animation/Keyframes.cpp) | Nine positions, returning to the start. Use strictly increasing key times. |
 | [Bind a shortcut](Modules/EventLoop.md#bind-an-action) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneInputShortcuts](../Examples/Input/Shortcuts.cpp) | Press F2 then a key to bind its position. Unknown means the mapping is unavailable. Use committed text for typing. |
+| [Close an edited document](Modules/Window.md#closing-an-edited-document) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneWindowDialogs](../Examples/Window/Dialogs.cpp) | Press Escape and cancel Save As. Press T to keep editing. Linux prompts need [GTK](Guides/Build.md#automatic-backend-selection). |
 | [Pick a file](Modules/Window.md#choose-files-and-directories) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneWindowFileBrowser](../Examples/Window/FileBrowser.cpp) | Press O and select or cancel. Linux needs a session portal and a build with GIO. |
 | [Edit settings and convert CSV](Modules/DataFormats.md) | `<Dune/DataFormats.hpp>` · `Dune::DataFormats` | `formats` · [DuneDataFormatsSettings](../Examples/DataFormats/Settings.cpp) | Prints `Primary+S` and preserves `00123`. Check codec availability if output is missing. |
 | [Pick a 3D box](Modules/Math.md) | `<Dune/Math.hpp>` · `Dune::Math` | `math` · [DuneMathProjection](../Examples/Math/Projection.cpp) | Prints the point where the ray enters the box. Keep depth conventions consistent when unprojecting. |

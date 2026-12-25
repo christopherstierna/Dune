@@ -45,9 +45,9 @@ bool ValidOptions(Dialog kind, const FileDialogOptions &options) {
 }
 
 detail::DialogResult Show(const Window &owner, Dialog kind, const FileDialogOptions &options) {
-  if (!detail::IsWindowThread() || !owner.IsOpen()) {
-    return std::unexpected(
-        Error{ ErrorCode::InvalidState, "File dialogs require a live owner on the window thread" });
+  detail::DialogScope scope{ owner };
+  if (!scope.active) {
+    return detail::DialogStateError();
   }
   if (!ValidOptions(kind, options)) {
     return std::unexpected(Error{ ErrorCode::InvalidArgument, "Invalid file dialog options" });

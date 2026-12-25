@@ -10,6 +10,13 @@ static_assert(dune::VersionMajor == 1);
 #error Unexpected optional usage requirement
 #endif
 int main() {
+  // Resolve the installed Window symbols without opening a native window.
+  volatile auto decide = &dune::SaveDiscardCancelDialog;
+  volatile auto progress = &dune::ProgressDialog;
+  volatile auto print = &dune::PrintDialog;
+  if (!decide || !progress || !print) {
+    return 1;
+  }
   dune::FrameTimer timer;
   timer.Tick();
   dune::TextBuffer buffer;

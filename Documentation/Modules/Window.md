@@ -48,6 +48,92 @@ void Restore(dune::Window &window, const dune::WindowPlacement &saved) {
 
 Run [MultipleWindows](../../Examples/Window/MultipleWindows.cpp). Use C to center, A and U to constrain or release resizing, P to restore the initial snapshot and T to toggle parenting. Close the parent first to check the second window remains usable.
 
+## Native dialogs
+
+Link `Dune::Window` and include `<Dune/Window.hpp>`. All [12 prompts](../Reference/Window/Dialog.md#dialogselection) work independently of Math, Renderer, Audio and DataFormats. See [desktop support](../Backends/Window.md#native-dialogs) for required services, including GTK on Linux. For paths use the [file picker](#choose-files-and-directories). Font selection stays in [Renderer](Renderer.md#system-fonts-and-font-picking).
+
+Call from the main thread with a live window. Each call blocks until the prompt ends. Keep the owner, options and callbacks alive and unchanged. Native dispatch may continue during the call. Resume the normal event loop after it returns. A wrong thread, moved-from owner or nested Window dialog returns `InvalidState`. Handle `Unsupported` when the service is unavailable. Errors are separate from user decisions.
+
+A [DialogSelection](../Reference/Window/Dialog.md#dialogselection) contains an error, a successful empty optional for dismissal, or an owned value. Check the outer result, then the optional, then the value. In particular, **No is a value** and an accepted empty string is a value. Progress uses a separate completion flag. A custom cancel action can return an ID.
+
+### Closing an edited document
+
+A window close request leaves your window open. Route it and the application's quit request through the same decision. Only an explicit Discard or a successful write permits closing. In this example a successful `false` means keep editing. On failure keep editing and report the error.
+
+```cpp
+#include <Dune/Core/File.hpp>
+#include <Dune/Window.hpp>
+
+std::expected<bool, dune::Error> CanClose(const dune::Window &owner, std::string_view text) {
+  const auto decision = dune::SaveDiscardCancelDialog(owner, { "Note", "Save changes?" });
+  if (!decision) {
+    return std::unexpected(decision.error());
+  }
+  if (!*decision) {
+    return false;
+  }
+  if (**decision == dune::SaveDecision::Discard) {
+    return true;
+  }
+  const auto path = dune::SaveFileDialog(owner);
+  if (!path) {
+    return std::unexpected(path.error());
+  }
+  if (!*path) {
+    return false;
+  }
+  if (auto saved = dune::WriteText(**path, text, dune::WriteMode::Atomic); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return true;
+}
+```
+
+Try the [unsaved note example](../../Examples/README.md#native-dialogs) with `cmake --build --preset core --target DuneWindowDialogs` after configuring `core`. Press Escape, choose Save, cancel Save As and press T to check that the note is still editable. See [atomic replacement](Core.md#read-and-replace-files) for write guarantees.
+
+### Messages, decisions and input
+
+Supply plain UTF-8 strings without embedded NUL. [MessageOptions](../Reference/Window/Dialog.md#messageoptions) accepts an optional title up to 1024 bytes and a message of 1–8192 bytes. Invalid options return `InvalidArgument` before UI opens.
+
+| Call after passing the owner | How to handle the result |
+| --- | --- |
+| `InformationDialog`, `WarningDialog`, `ErrorDialog` with a message | Acknowledgment returns true. For a failure, tell the user what failed and how to continue. |
+| `YesNoDialog` with a message | Yes returns true, No returns false and dismissal returns an empty optional. No is the default. |
+| `SaveDiscardCancelDialog` with a message | Save is the default. Only clicking or activating Discard returns `SaveDecision::Discard`. Cancel and dismissal return an empty optional. |
+| `CustomButtonDialog` with [ButtonDialogOptions](../Reference/Window/Dialog.md#buttondialogoptions) | Supply 1–8 buttons with unique 32-bit unsigned IDs and single-line labels of 1–64 bytes. Return selects the default. Escape and dismissal select the optional cancel ID or return no value. Both IDs must name buttons when supplied. |
+| `ColorDialog` with a [Color](../Reference/Core/Color.md#color) | Start at the supplied sRGB color, replace it only on acceptance and keep its alpha. |
+| `TextInputDialog` with a message and optional initial text | An accepted line has 0–4096 UTF-8 bytes. Exclude CR, LF and NUL, including from the initial text. An oversized result returns `LimitExceeded`. |
+| `PasswordInputDialog` with a message | Same limits, initially empty, with masked entry. Only acceptance returns a string. Avoid logging, copying or retaining it. Masking provides no memory erasure guarantee. |
+| `AboutDialog` with [AboutOptions](../Reference/Window/Dialog.md#aboutoptions) | Supply name (1–256 bytes), version (1–128) and optional credits (up to 8000). Acknowledgment returns true. |
+| `PrintDialog` with just the owner | Inspect [PrintSettings](../Reference/Window/Dialog.md#printsettings) for the printer name, copies and orientation. Only those settings are portable. Selection never starts a job. |
+
+### Progress and cancellation
+
+Run expensive work on a worker. [ProgressDialog](../Reference/Window/Dialog.md#progressdialog) periodically asks your callback for a snapshot on the main thread. Keep it fast and synchronize access to shared state. Leave `fraction` empty while the total is unknown. A finite fraction from 0 to 1 sets the bar. Set `finished` explicitly when the operation ends.
+
+```cpp
+#include <atomic>
+#include <Dune/Window.hpp>
+
+// The worker publishes -1 while preparing, then 0 through 100. At 100 its work is complete.
+std::expected<bool, dune::Error> Watch(const dune::Window &owner, const std::atomic<int> &percent,
+                                      std::atomic<bool> &stop) {
+  auto result = dune::ProgressDialog(owner, { "Export", "Preparing the document…" }, [&] {
+    const int value = percent.load();
+    if (value < 0) {
+      return dune::ProgressState{};
+    }
+    return dune::ProgressState{ value / 100.0, value == 100 };
+  });
+  if (!result || !*result) {
+    stop.store(true);
+  }
+  return result;
+}
+```
+
+A successful `false` reports a cancellation request. The application decides how to stop, join and clean up its worker. Read the worker's own result for success or failure. Never wait for the worker, pump events, open dialogs or change the owner in the callback. An empty callback or invalid fraction returns `InvalidArgument`. A callback exception ends polling with `InvalidState`.
+
 ## Choose files and directories
 
 Include `<Dune/Window.hpp>` and link `Dune::Window`. From the main thread, pass a live window to [OpenFileDialog, OpenFilesDialog, SaveFileDialog or SelectDirectoryDialog](../Reference/Window/Dialog.md). A dialog blocks its caller. Keep the owner alive until dismissal. Inspect all three outcomes before starting file I/O.

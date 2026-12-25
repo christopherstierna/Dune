@@ -1,6 +1,6 @@
-# Dune 1.1–1.3 implementation handoff
+# Dune 1.1–1.4 implementation handoff
 
-The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification) and [1.3](Roadmap.md#13-verification) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.3.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
+The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification) and [1.4](Roadmap.md#14-native-dialogs) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.4.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
 
 For a first example of [1.1.1](#111-portable-keyboard-input), follow Escape from native translation through [event replay](../../Tests/Events.cpp) to [PointerModes](../../Examples/Input/PointerModes.cpp), [The Crossing](../../Examples/Renderer/Showcase/Scene.hpp) and [Webcam](../../Examples/Renderer/Webcam.hpp). Try [Shortcuts](../../Examples/Input/Shortcuts.cpp) to rebind a physical key.
 
@@ -188,6 +188,29 @@ Report audio input and output connections, removals, default changes and capabil
 Combine [1.3.1](#131-microphone-and-audio-capture) and [1.3.4](#134-camera-configuration) in a client linking both targets. Express capture times against Core's monotonic `Clock`. Define the first audio frame's time, sample rate, video frame timestamp and sequence number. Distinguish device timestamps from arrival estimates and flag gaps or resets after loss or reopen.
 
 **Check** — Feed synthetic audio and video at different rates with a known offset, jitter, dropped frames and clock drift. Verify frame-to-block matching and resynchronization after a gap. Demonstrate synchronized camera and microphone capture and report measured skew. Video encoding and decoding remain separate future work.
+
+## 1.4 Desktop application development
+
+### 1.4.2 Native dialogs
+
+**Implemented.** See the [12 dialogs and test evidence](Roadmap.md#14-native-dialogs), [usage guide](../Modules/Window.md#native-dialogs), [API reference](../Reference/Window/Dialog.md) and [example](../../Examples/Window/Dialogs.cpp). Follow the [file dialog conventions](../Modules/Window.md#choose-files-and-directories) for main-thread ownership, a live parent window, bounded UTF-8 options and distinct results for selection, cancellation and failure. Keep native types private. Report `Unsupported` when the requested dialog is unavailable.
+
+| Dialog | First behavior to verify |
+| --- | --- |
+| Information | Show a title and message, then return focus to the owner on dismissal. |
+| Warning | Show a warning and let the user acknowledge it. |
+| Error | Show an actionable failure message and return control to the application. |
+| Yes/No confirmation | Return the selected answer. Closing the dialog must never imply Yes. |
+| Save/Discard/Cancel | Keep edits on Cancel, dismissal, a cancelled Save As or a failed write. Discard requires an explicit choice. |
+| Custom buttons | Return a stable button ID even when the desktop reorders the buttons. Test default and cancel actions. |
+| Color picker | Start from a Core color, return the chosen color and preserve the original on cancellation. |
+| Text input | Accept a Unicode value and distinguish an accepted empty string from cancellation. |
+| Password input | Mask input, return a value only on acceptance and keep the value out of logs, errors and example output. |
+| Progress | Show determinate and indeterminate progress. Keep the UI responsive and let the application handle a cancellation request. |
+| About | Display the application's name, version and credits supplied by the caller. |
+| Print | Let the user select a printer and supported settings. Verify the selection and cancellation paths without sending a print job. |
+
+**Check** — Build a Window-only example with all optional modules disabled. Exercise the unsaved-document flow first. Test invalid options, wrong-thread calls, cancellation, keyboard dismissal and unavailable services. Verify that the owner still accepts input after dismissal. Record each [native backend](../Backends/Window.md#native-dialogs) separately.
 
 ## Recording progress
 

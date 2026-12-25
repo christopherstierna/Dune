@@ -4,6 +4,31 @@
 #include "Transfer.hpp"
 
 namespace dune::detail {
+// A modal native loop can reenter application code, including a progress callback.
+struct DialogScope {
+  explicit DialogScope(const Window &owner) : active(IsWindowThread() && !busy && owner.IsOpen()) {
+    if (active) {
+      busy = true;
+    }
+  }
+  ~DialogScope() {
+    if (active) {
+      busy = false;
+    }
+  }
+  DialogScope(const DialogScope &) = delete;
+  DialogScope &operator=(const DialogScope &) = delete;
+  const bool active;
+
+private:
+  static inline thread_local bool busy{};
+};
+
+inline auto DialogStateError() {
+  return std::unexpected(Error{ ErrorCode::InvalidState,
+                                "Dialogs require a live owner on the window thread and no active dialog" });
+}
+
 enum class Dialog { Open, Multiple, Save, Directory };
 using DialogPaths = std::vector<std::filesystem::path>;
 using DialogResult = std::expected<std::optional<DialogPaths>, Error>;

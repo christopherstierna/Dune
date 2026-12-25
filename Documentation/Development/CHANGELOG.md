@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0 · 2026-12-26
+
+[Roadmap item 1.4.2](Roadmap.md#14-native-dialogs) adds [12 native dialogs](../Modules/Window.md#native-dialogs) to `Dune::Window`. Run the [unsaved note example](../../Examples/README.md#native-dialogs) with every optional module off.
+
+* Show information, warnings and errors. Ask Yes/No or Save/Discard/Cancel and bind custom buttons to application IDs. Dismissal never confirms Yes or discards edits.
+* Pick an sRGB color, edit a Unicode line or request masked input. Cancellation stays distinct from an accepted empty string.
+* Poll progress while displaying a cancellable modal dialog, show application details and select printer settings without starting a print job.
+* Fixed AppKit keyboard focus after cancelling Save As in the edited-document flow.
+
+### Upgrading from 1.3
+
+Rebuild libraries and clients together. Existing file and font signatures are unchanged. Window now rejects nested Window dialogs with `InvalidState`. On Linux, CMake independently detects the [system GTK 3 and Unix print SDKs](../Guides/Build.md#automatic-backend-selection). A static client linking Window needs the packages enabled in that build. File selection continues to use the GIO portal. Check [backend limits](../Backends/Window.md#native-dialogs) before relying on parenting or printer availability.
+
 ## 1.3.0 · 2026-12-25
 
 All seven [1.3 roadmap items](Roadmap.md#13-verification) are implemented. The [multimedia checks](Verification.md#multimedia-checks) separate offline tests from optional hardware checks.

@@ -31,7 +31,17 @@ void CheckDialogs(const dune::Window &owner) {
   CHECK(!SelectDirectoryDialog(owner, options));
   options.filters.resize(17, options.filters.front());
   CHECK(!OpenFilesDialog(owner, options));
-  std::thread worker([&] { CHECK(OpenFileDialog(owner).error().Code() == ErrorCode::InvalidState); });
+  CHECK(WarningDialog(owner, { "Warning", "\xff" }).error().Code() == ErrorCode::InvalidArgument);
+  CHECK(TextInputDialog(owner, { "", "Note" }, "two\nlines").error().Code() == ErrorCode::InvalidArgument);
+  CHECK(!CustomButtonDialog(owner, { { "", "Choose" }, { { 1, "A" }, { 1, "B" } }, 1, {} }));
+  CHECK(!ProgressDialog(owner, { "", "Running" }, {}));
+  std::thread worker([&] {
+    CHECK(OpenFileDialog(owner).error().Code() == ErrorCode::InvalidState);
+    CHECK(YesNoDialog(owner, { "", "Continue?" }).error().Code() == ErrorCode::InvalidState);
+    CHECK(ColorDialog(owner, {}).error().Code() == ErrorCode::InvalidState);
+    CHECK(PasswordInputDialog(owner, { "", "Test" }).error().Code() == ErrorCode::InvalidState);
+    CHECK(PrintDialog(owner).error().Code() == ErrorCode::InvalidState);
+  });
   worker.join();
   CHECK(owner.IsOpen());
 }

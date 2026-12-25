@@ -8,7 +8,8 @@ The table describes source implementations. It does not certify target runtime b
 | Logical and physical keys | Layout characters and virtual keys | Virtual keys and extended scans | XKB symbols and names | xkbcommon symbols and names |
 | [Timed wait and wake](../Modules/EventLoop.md) | Posted event | Message wait and event handle | Poll and wake pipe | Poll and wake pipe |
 | Exposure · minimize/restore | View exposure and miniaturization | Paint and size notifications | Expose and WM_STATE | New surface buffer · no minimize observation |
-| [Native dialogs](#native-dialogs) | AppKit panels | Common Item Dialog | Optional portal | Optional portal |
+| [File dialogs](#native-dialogs) | AppKit panels | Common Item Dialog | Optional portal | Optional portal |
+| [Other dialogs](#messages-decisions-input-and-application-dialogs) | NSAlert and panels | Dialog manager and common dialogs | Optional GTK 3 | Optional GTK 3, unparented |
 | State observations | Key, shown, miniaturized, zoomed | Focus, visible, iconic, zoomed | Focus, map state, WM_STATE, EWMH maximize | Keyboard focus and configured maximize |
 | [Placement](../Modules/Window.md#observe-and-restore-windows) | Desktop points | DPI-aware client size | Requires RandR, manager controls frame | Unavailable |
 | Interactive aspect ratio | Content ratio | WM_SIZING | WM normal hints | Floating configurations |
@@ -49,6 +50,33 @@ The table describes source implementations. It does not certify target runtime b
 [Shared validation](../../Source/Window/Dialog.cpp) runs before constructing native UI. The [AppKit adapter](../../Source/Window/MacDialog.mm) runs an application-modal NSOpenPanel or NSSavePanel and combines extension groups into a single list of allowed content types. The [Windows adapter](../../Source/Window/WindowsDialog.cpp) uses IFileOpenDialog and IFileSaveDialog with the owner's HWND, filesystem-only results and overwrite confirmation for saves. The UI thread must support a single-threaded COM apartment.
 
 The [Linux adapter](../../Source/Window/Portal.cpp) uses a private GIO session bus connection and [XDG Desktop Portal FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html). It subscribes before the request and filters the response by service owner and request path. While the modal request is outstanding, the main thread services native display traffic and leaves Dune events queued for the caller. Directory selection requires interface version 3 or later. An absent service, session bus or GIO build returns `Unsupported`. X11 passes the native XID. Wayland opens an unparented portal dialog because Dune does not export a foreign surface token. The live owner and main-thread rules still apply. The portal may ignore the initial folder and allow other extensions. Treat the results as local paths, check the operation itself and let the desktop handle overwrite interaction.
+
+### Messages, decisions, input and application dialogs
+
+[Window prompts](../Modules/Window.md#native-dialogs) share [validation and action mapping](../../Source/Window/Prompts.cpp). Native button positions map back to caller IDs. Dismissal never selects Yes or Discard. About uses an information dialog with the caller's name, version and credits. The progress control runs a native timer on the UI thread. Print returns the selected printer, copy count and orientation without submitting a job.
+
+| Dialog | [AppKit](../../Source/Window/MacPrompts.mm) | [Win32](../../Source/Window/WindowsPrompts.cpp) | [X11](../../Source/Window/LinuxPrompts.cpp) | [Wayland](../../Source/Window/LinuxPrompts.cpp) |
+| --- | --- | --- | --- | --- |
+| Information | Informational NSAlert | Information icon | GTK information | GTK information |
+| Warning | Warning NSAlert | Warning icon | GTK warning | GTK warning |
+| Error | Critical NSAlert | Error icon | GTK error | GTK error |
+| Yes/No | NSAlert, No default | Dialog manager, No default | GTK question | GTK question |
+| Save/Discard/Cancel | Three NSAlert actions | Three push buttons | GTK actions | GTK actions |
+| Custom buttons | NSAlert return codes | Private control IDs | GTK response IDs | GTK response IDs |
+| Color | Shared NSColorPanel | ChooseColorW | GTK color chooser | GTK color chooser |
+| Text | NSTextField | Single-line EDIT | GtkEntry | GtkEntry |
+| Password | NSSecureTextField | ES_PASSWORD | Hidden GtkEntry | Hidden GtkEntry |
+| Progress | NSProgressIndicator | Common controls or animated busy text | GtkProgressBar | GtkProgressBar |
+| About | NSAlert | Information dialog | GTK information | GTK information |
+| Print | NSPrintPanel | PrintDlgW | GTK Unix print | GTK Unix print |
+
+* **macOS** uses application-modal panels. The [presentation guard](../../Source/Window/MacSelection.hpp) restores a visible, non-minimized owner as key window while the app is active, including after Save As. A visible shared color panel or another AppKit modal session returns `InvalidState`. The picker restores the shared panel's previous accessory, alpha visibility and color. The print panel edits a private NSPrintInfo. A non-printer destination such as PDF returns `Unsupported`.
+* **Windows** uses an owned modal dialog template and standard controls, including masked single-line entry. Indeterminate progress uses animated text when marquee common controls are unavailable. Printer orientation uses driver settings where available. PrintDlgW can label its action Print even though Dune requests no print DC and starts no document.
+* **X11** uses the [optional GTK 3 desktop SDK](../Guides/Build.md#automatic-backend-selection). When GDK uses X11 on the same display and exposes its X11 bindings, Dune makes the dialog transient for the owner's XID. A different display or backend leaves it unparented.
+* **Wayland** uses the same optional GTK controls. There is no exported foreign surface token for parenting. The compositor controls placement and keyboard focus.
+* **Both Linux protocols** initialize GTK lazily on the window thread and use its default display. A missing GTK build or unavailable GTK display returns `Unsupported`. Printer selection also needs GTK Unix print support. The GTK modal loop dispatches the default GLib context, including host callbacks. A timer services Dune's separate display connection. Events can remain queued for the application. Keep the owner alive until the call returns. GTK and the GIO file portal are discovered independently.
+
+See [1.4 verification](../Development/Roadmap.md#14-native-dialogs) for native evidence and [desktop checks](../Development/Verification.md#native-dialogs) for test steps.
 
 ## Display discovery
 

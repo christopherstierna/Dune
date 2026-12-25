@@ -6,6 +6,7 @@ Dune's MIT license (see `LICENSE`) covers its own sources, the generated showcas
 | --- | --- | --- |
 | Unicode character properties | Unicode 18.0.0, [Unicode-3.0 notice](#unicode-data) | TextBuffer grapheme and word navigation in Core |
 | [GIO and GLib](https://gitlab.gnome.org/GNOME/glib) | LGPL, see the installed GLib license and dependencies | Optional Linux [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/) file dialogs |
+| [GTK 3](https://gitlab.gnome.org/GNOME/gtk) | LGPL, see the installed GTK license and dependencies | Optional Linux [Window prompts and Unix print settings](../Backends/Window.md#native-dialogs) |
 | [Xlib](https://gitlab.freedesktop.org/xorg/lib/libx11) | X Consortium, The Open Group, Oracle, Jamey Sharp, Josh Triplett, Red Hat and contributors, MIT/X11 variants in COPYING | X11 backend only |
 | [libXrender](https://gitlab.freedesktop.org/xorg/lib/libxrender/-/blob/master/COPYING) | Keith Packard and SuSE, Inc., permissive X11-style notices in COPYING | Optional X11 ARGB cursors and RandR dependency |
 | [libXrandr](https://gitlab.freedesktop.org/xorg/lib/libxrandr/-/blob/master/COPYING) | See upstream COPYING and the installed libxrandr copyright file | Optional X11 monitor enumeration and change notifications |

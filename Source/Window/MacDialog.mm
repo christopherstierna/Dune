@@ -4,10 +4,11 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 namespace dune::detail {
-DialogResult NativeDialog(NativeHandle, Dialog kind, const FileDialogOptions &options) {
+DialogResult NativeDialog(NativeHandle owner, Dialog kind, const FileDialogOptions &options) {
   @autoreleasepool {
-    if (![NSThread isMainThread] || NSApp.modalWindow) {
-      return std::unexpected(Error{ ErrorCode::InvalidState, "Cannot start an AppKit modal panel here" });
+    DialogPresentation modal{ owner };
+    if (!modal.window) {
+      return CannotPresent();
     }
     NSOpenPanel *open = kind == Dialog::Save ? nil : [NSOpenPanel openPanel];
     NSSavePanel *panel = kind == Dialog::Save ? [NSSavePanel savePanel] : open;

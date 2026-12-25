@@ -29,12 +29,36 @@ See the [application guide](../Documentation/README.md#recipes) for build comman
 | DuneWindowBasicWindow | [BasicWindow](Window/BasicWindow.cpp) | Close the window to end a blocking loop. |
 | DuneWindowAnimation | [Animation](Window/Animation.cpp) | Watch a marker move in the title bar on timed redraws. Space pauses or resumes. |
 | DuneWindowFileBrowser | [FileBrowser](Window/FileBrowser.cpp) | O opens a file, M selects multiple files, S chooses a save path, D selects a directory. Only prints paths or cancellation. |
+| DuneWindowDialogs | [Dialogs](Window/Dialogs.cpp) | Edit an unsaved note and try [12 native dialogs](#native-dialogs) with Window alone. |
 | DuneInputShortcuts | [Shortcuts](Input/Shortcuts.cpp) | Compare logical keys with physical positions. F2 rebinds movement. Try Command+S or Ctrl+S. |
 | DuneWindowDisplays | [Displays](Window/Displays.cpp) | List displays and modes. Use `--watch` for changes, F for fullscreen, Q to quit. Use `--exclusive WIDTH HEIGHT` only for an intentional mode switch. |
 | DuneWindowMultipleWindows | [MultipleWindows](Window/MultipleWindows.cpp) | Compare cursors, icons and touch or pen events in two windows. Press R to reset an icon and F to focus the other window. C centers, P restores, A and U constrain or release resizing, T toggles parenting. |
 | DuneInputTextInput | [TextInput](Input/TextInput.cpp) | Compare pre-edit updates, cancellation and committed text. Drop local files where supported. Ctrl or Command with C replaces the clipboard with sample text. V with the same modifier checks the byte count and match. |
 | DuneInputPointerModes | [PointerModes](Input/PointerModes.cpp) | Press S to cycle cursor styles, R for relative input, C for confinement, D for decorations and O for opacity. Escape releases the pointer. Q exits. |
 | DuneInputGamepad | [Gamepad](Input/Gamepad.cpp) | Connect a gamepad, move the left stick and press the lower face button. Add `--vibrate` for a short pulse on supported devices. |
+
+### Native dialogs
+
+Run [Dialogs](Window/Dialogs.cpp) in a desktop session with all optional modules off.
+
+```sh
+cmake --preset core
+cmake --build --preset core --target DuneWindowDialogs
+Build/Presets/core/Examples/DuneWindowDialogs
+```
+
+The window starts with an unsaved note. Close it or press Escape, then choose Cancel. Press T to edit the note, accepting Unicode text or an empty line. Try Save and cancel the file picker. Press T again to check that your changes survived. The [close handler](Window/Document.hpp) also keeps the note open after a failed write. Discard exits without writing. Save with a confirmed destination **replaces the selected file** with the note in UTF-8.
+
+| Key | Try it |
+| --- | --- |
+| I, W, E | Read the help, warning or example error, then press another key to check focus. |
+| Y, C | Confirm resetting the preview color to blue, choose a new color, then reopen the picker and cancel. The next picker starts with the last accepted color. |
+| B | Try Return for Retry (ID 42), Skip (7) or Escape for Cancel (99). Check the ID in the terminal. |
+| K | Use a dummy password to check masking. Only the result status is printed. |
+| G | Watch the simulated export switch from indeterminate to measured progress or cancel it early. |
+| A, P | View the application credits or inspect the printer settings. No print job is sent. |
+
+See [native support](../Documentation/Backends/Window.md#native-dialogs) if a service is unavailable. Errors appear in the terminal. If the close prompt itself fails, Shift+D explicitly discards the note and exits.
 
 ## Renderer
 

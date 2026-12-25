@@ -87,6 +87,25 @@ Run the [live preset](#live-desktop-presets) for the actual host, then exercise 
 4. In [MultipleWindows](../../Examples/Window/MultipleWindows.cpp), check focus and visibility against observed state. Resize repeatedly with aspect constraints, move between different scales, remove the saved display and restore. Verify the origin remains reachable. Toggle parenting and close the parent first. Check [capabilities](../Backends/Window.md) on each backend.
 5. Compare [SystemInfo](../../Examples/Window/SystemInfo.cpp) from `core` and `all`. In the renderer build check explicit device failure and automatic fallback with GPU access limited. Repeat with GPU access and `--window` to check presentation. An offscreen probe alone only tests initialization.
 
+## Native dialogs
+
+Run the [Window-only example](../../Examples/README.md#native-dialogs) with a disposable note. Exercise the [close sequence](../Modules/Window.md#closing-an-edited-document) before other prompts.
+
+```sh
+cmake --preset core
+cmake --build --preset core --target DuneWindowDialogs DocumentTest PromptsTest
+ctest --preset core -R '^(Document|Prompts)$'
+Build/Presets/core/Examples/DuneWindowDialogs
+```
+
+[Document](../../Tests/Document.cpp) uses actual temporary files for a failed replacement and successful saves. [Prompts](../../Tests/Prompts.cpp) substitutes the desktop boundary for deterministic checks of all 12 APIs, including wrong thread and owner, reentry, unavailable services, bad replies, UTF-8 limits and progress exceptions. On each [live desktop](#live-desktop-presets) run Windows and the corresponding [MacPrompts](../../Tests/MacPrompts.mm), [Win32](../../Tests/Win32.cpp) or [GtkPrompts](../../Tests/GtkPrompts.cpp) test. The tests drive only their process's dialogs. The GTK test requires a GTK-enabled build and a compatible display.
+
+1. Edit with T. Close the window and try Escape or Cancel, then Save and cancel Save As. Reopen T each time to verify the text survived and the owner has keyboard focus. Try a failed write where possible. Use a disposable destination for a successful save, inspect UTF-8 bytes and restart the program to try Discard.
+2. Dismiss I, W and E and press another key. Check that Y defaults to No and Escape never implies Yes. For B check Retry (42) on Return, Cancel (99) on Escape and Skip (7) by label, regardless of visual order.
+3. Accept and cancel C, then reopen and inspect the initial color. With T accept Unicode and an empty string. With K type only a dummy value. Check masking, cancellation and absence of the value in diagnostics and output.
+4. Cancel G during each progress mode and allow another run to finish. Check name, version and credits with A. For P test cancellation and select a configured printer, two copies and a supported orientation. Check the returned values and that the queue stays unchanged. No printing or print-to-file operation is required.
+5. On X11 and Wayland record GTK version, GDK display backend, compositor or window manager, transient parenting, focus and queued input. Repeat without GTK, without Unix print support and without the file portal. Confirm each missing service independently returns `Unsupported`. Check the [static package](#installation-and-embedding) with the matching system SDKs.
+
 ## Editing, simulation and pointer checks
 
 Build the [core and renderer presets](#configurations) and their examples. Use a [live preset](#live-desktop-presets) for native dispatch.
@@ -186,7 +205,7 @@ cmake --build Build/Embedded
 ctest --test-dir Build/Embedded --output-on-failure
 ```
 
-Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds six clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check camera, font, image processing, capture and writer exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete WebP, Vorbis, OpusFile, Ogg and Opus package configurations and checks that Window remains usable when optional components lack required targets. The [DataFormats client](../../Tests/Consumer/Formats.cpp) checks that importing DataFormats brings in Core alone.
+Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds six clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check dialog, camera, font, image processing, capture and writer exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete WebP, Vorbis, OpusFile, Ogg and Opus package configurations and checks that Window remains usable when optional components lack required targets. The [DataFormats client](../../Tests/Consumer/Formats.cpp) checks that importing DataFormats brings in Core alone.
 
 Use a fresh install prefix if the source tree moves, because the consumer cache records the absolute path. Repeat the embedded build in a fresh directory with `-DUSE_FETCH_CONTENT=ON` for local FetchContent. Install `Build/Presets/core` separately and omit `ALL_MODULES` to check a minimal client. Missing required components must fail configuration.
 

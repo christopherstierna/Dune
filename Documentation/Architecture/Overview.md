@@ -1,6 +1,6 @@
 # Architecture and invariants
 
-Dune 1.3.0 is a C++23 application framework. See the [source compatibility policy](../Development/CHANGELOG.md#compatibility). Only declarations under `Include/Dune` outside `detail` are public. Use the C++23 component targets. An arrow means "links publicly to".
+Dune 1.4.0 is a C++23 application framework. See the [source compatibility policy](../Development/CHANGELOG.md#compatibility). Only declarations under `Include/Dune` outside `detail` are public. Use the C++23 component targets. An arrow means "links publicly to".
 
 ```text
 Math (templates) ──→ Core ←── Audio
@@ -20,6 +20,8 @@ Renderer ─────────→ Window
 * SDK dependencies stay private. Prefer AppKit on macOS, Win32 on Windows, Xlib on X11 and xdg-shell on Wayland. Compositor-controlled features like absolute positioning require capability checks. Configure one window backend and the available renderer implementations at build time. [Renderer selection](../Decisions/Index.md#024--renderer-selection-and-discovery) happens once per instance. No public header should force a native include. Expose typed interop separately. No dependency may be installed automatically.
 
 [Text editing](../Decisions/Index.md#029--editing-and-layout) crosses the module boundaries through byte offsets. Window translates committed events into edits and keeps composition separate. Renderer maps logical selections to shaped pixel geometry. The application converts the caret to logical client units for the native candidate window. Both Core editing and [elapsed-time simulation](../Decisions/Index.md#030--elapsed-time-and-simulation) work without native peers.
+
+[Native dialogs](../Decisions/Index.md#035--modal-window-dialogs) live in Window and borrow a live owner on the window thread. The application owns the document, any progress worker and all subsequent file or print operations. The application can decline a close request and keep editing.
 
 [Client hit tests](../Decisions/Index.md#031--client-hit-tests-and-pointer-motion) run synchronously on the stable peer. Callback captures belong to the application. Confinement uses absolute pointer positions and remains independent of relative input and cursor appearance.
 
@@ -49,7 +51,7 @@ Core defines [CaptureStamp](../../Include/Dune/Core/Time.hpp) on the same monoto
 | Window | [Window.hpp](../../Include/Dune/Window.hpp), [Source/Window](../../Source/Window) | [Event routing](../Modules/Window.md), [peer implementations](../Backends/Window.md). [Controller changes](../../Source/Window/GamepadEvents.hpp) share the application queue. Tests Events, Windows, [Win32](../../Tests/Win32.cpp), AppKit and [WindowImages](../../Tests/WindowImages.cpp) for Win32/X11 icon readback. |
 | DataFormats | [DataFormats.hpp](../../Include/Dune/DataFormats.hpp), [codecs](../../Source/DataFormats) | [Bounded documents and rows](../Modules/DataFormats.md), [DataFormats](../../Tests/DataFormats.cpp), [fuzz target](../../Tests/FuzzDataFormats.cpp). |
 | Editing | [TextInput](../../Source/Window/TextInput.cpp), [layout geometry](../../Source/Renderer/TextEditing.cpp) | [Commands](../../Tests/TextCommands.cpp), [composition](../../Tests/TextInput.cpp) and [geometry](../../Tests/TextEditing.cpp). |
-| Desktop services | [Core paths and files](../Modules/Core.md#find-a-settings-directory), [Window](../Modules/Window.md) | [Files](../../Tests/Files.cpp), [Desktop](../../Tests/Desktop.cpp), [EventLoop](../../Tests/EventLoop.cpp), [MacDialogs](../../Tests/MacDialogs.mm) and [Portal](../../Tests/Portal.cpp). |
+| Desktop services | [Core paths and files](../Modules/Core.md#find-a-settings-directory), [Window](../Modules/Window.md) | [Files](../../Tests/Files.cpp), [Desktop](../../Tests/Desktop.cpp), [EventLoop](../../Tests/EventLoop.cpp), [MacDialogs](../../Tests/MacDialogs.mm), [Prompts](../../Tests/Prompts.cpp), [Document](../../Tests/Document.cpp) and [Portal](../../Tests/Portal.cpp). |
 | Native graphics | [Native.hpp](../../Include/Dune/Window/Native.hpp), [native examples](../../Examples/Interoperability) | [Borrowed objects and destruction order](../Guides/Interop.md). Test NativeMetal. |
 | Math | [Math.hpp](../../Include/Dune/Math.hpp), [templates](../../Include/Dune/Math) | [Conventions and precision](../Modules/Math.md). Test Math. |
 | Renderer | [Renderer.hpp](../../Include/Dune/Renderer.hpp), [Source/Renderer](../../Source/Renderer) | [Resources, commands and input limits](../Modules/Renderer.md). [Stroke geometry](../../Source/Renderer/Stroke.cpp) and path clip data are prepared once for both rasterizers. Both rasterizers apply the same [blend rules](../Modules/Renderer.md#blend-modes). Tests Renderer, Metal, Presentation and MetalPresentation. [Showcase](../../Tests/Showcase.cpp) also exercises the public rendering pipeline with the example artwork. |

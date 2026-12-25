@@ -1,5 +1,7 @@
 #include "Check.hpp"
 
+#include <string_view>
+
 #include <Dune/Window.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -12,6 +14,86 @@
 #define _WIN32_WINNT 0x0A00
 #endif
 #include <windows.h>
+
+namespace {
+enum class Action : UINT_PTR { Default = 700, Escape, Edit, Mask };
+
+// A thread-local modal loop dispatches this owner's timer. Address only the
+// focused control of our own dialog, without injecting system keyboard input.
+void CALLBACK Respond(HWND owner, UINT, UINT_PTR timer, DWORD) {
+  const HWND dialog = GetActiveWindow();
+  if (!dialog || dialog == owner) {
+    return;
+  }
+  CHECK(GetWindowThreadProcessId(dialog, nullptr) == GetCurrentThreadId());
+  CHECK(GetWindow(dialog, GW_OWNER) == owner && !IsWindowEnabled(owner));
+  wchar_t title[32]{};
+  CHECK(GetWindowTextW(dialog, title, 32) && std::wstring_view{ title } == L"Dune dialog test");
+  const HWND focus = GetFocus();
+  CHECK(focus && IsChild(dialog, focus));
+  CHECK(KillTimer(owner, timer));
+  const auto action = static_cast<Action>(timer);
+  if (action == Action::Edit || action == Action::Mask) {
+    const auto style = GetWindowLongPtrW(focus, GWL_STYLE);
+    CHECK(!(style & ES_READONLY) && ((style & ES_PASSWORD) != 0) == (action == Action::Mask));
+    CHECK(SetWindowTextW(focus, action == Action::Edit ? L"東京🌊" : L"dummy"));
+  }
+  const auto key = action == Action::Escape || action == Action::Mask ? VK_ESCAPE : VK_RETURN;
+  CHECK(PostMessageW(focus, WM_KEYDOWN, key, 1));
+}
+
+void CheckPrompts() {
+  using namespace dune;
+  Window owner{ "Dialog owner", 400, 200 };
+  const auto handle = std::get<Win32Handle>(owner.Handle()).window;
+  const auto respond = [handle](Action action) {
+    CHECK(IsWindowEnabled(handle) && GetFocus() == handle);
+    CHECK(SetTimer(handle, static_cast<UINT_PTR>(action), 50, Respond));
+  };
+  const MessageOptions prompt{ "Dune dialog test", "Test the focused control." };
+  respond(Action::Default);
+  const auto answer = YesNoDialog(owner, prompt);
+  CHECK(answer && *answer && !**answer);
+  respond(Action::Escape);
+  const auto save = SaveDiscardCancelDialog(owner, prompt);
+  CHECK(save && !*save);
+
+  const ButtonDialogOptions buttons{ prompt, { { 44, "One" }, { 71, "Two" }, { 3, "Back" } }, 71, 3 };
+  respond(Action::Default);
+  const auto selected = CustomButtonDialog(owner, buttons);
+  CHECK(selected && *selected == 71);
+  respond(Action::Escape);
+  const auto cancelled = CustomButtonDialog(owner, buttons);
+  CHECK(cancelled && *cancelled == 3);
+
+  respond(Action::Edit);
+  const auto text = TextInputDialog(owner, prompt, "Replace me");
+  CHECK(text && *text == "東京🌊");
+  respond(Action::Mask);
+  const auto password = PasswordInputDialog(owner, prompt);
+  CHECK(password && !*password);
+
+  int calls = 0;
+  const auto done = ProgressDialog(owner, prompt, [&] {
+    ++calls;
+    return calls == 1 ? ProgressState{} : ProgressState{ 0.5, calls == 3 };
+  });
+  CHECK(done && *done && calls == 3);
+  respond(Action::Escape);
+  const auto stopped = ProgressDialog(owner, prompt, [] { return ProgressState{}; });
+  CHECK(stopped && !*stopped);
+  CHECK(IsWindowEnabled(handle) && GetFocus() == handle);
+  SendMessageW(handle, WM_CHAR, 'Z', 1);
+  bool received = false;
+  while (auto event = PollEvent()) {
+    if (const auto *commit = event.GetIf<EventText>(); commit && event.Window() == owner.Id()) {
+      CHECK(commit->text == "Z");
+      received = true;
+    }
+  }
+  CHECK(received);
+}
+} // namespace
 
 int main() {
   using namespace dune;
@@ -106,4 +188,5 @@ int main() {
     }
   }
   CHECK(transitions == 3);
+  CheckPrompts();
 }

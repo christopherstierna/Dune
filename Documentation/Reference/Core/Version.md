@@ -15,7 +15,7 @@ Major version, incremented for incompatible API changes.
 ## VersionMinor
 
 ```cpp
-inline constexpr int VersionMinor = 3
+inline constexpr int VersionMinor = 4
 ```
 
 Minor release, incremented for compatible additions.
@@ -31,7 +31,7 @@ Patch release.
 ## Version
 
 ```cpp
-inline constexpr std::string_view Version = "1.3.0"
+inline constexpr std::string_view Version = "1.4.0"
 ```
 
 Semantic version of the headers being compiled.

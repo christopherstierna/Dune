@@ -9,7 +9,7 @@
 int main() {
   using namespace dune;
   using namespace std::chrono_literals;
-  static_assert(VersionMajor == 1 && VersionMinor == 3 && VersionPatch == 0 && Version == "1.3.0");
+  static_assert(VersionMajor == 1 && VersionMinor == 4 && VersionPatch == 0 && Version == "1.4.0");
   static_assert(!Platform.empty());
 
   enum class Access { Read = 1, Write = 2 };

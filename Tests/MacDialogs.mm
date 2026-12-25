@@ -25,6 +25,7 @@ int main() {
     using namespace dune;
     Window owner{ "Dialog owner", 400, 200 };
     const auto id = owner.Id();
+    auto native = (__bridge NSWindow *)std::get<AppKitHandle>(owner.Handle()).window;
     FileDialogOptions options;
     options.title = "Résumé";
     options.initialDirectory = std::filesystem::temp_directory_path();
@@ -36,6 +37,7 @@ int main() {
     CancelNextPanel();
     const auto output = SaveFileDialog(owner, options);
     CHECK(output && !*output && owner.SetTitle("Owner still active"));
+    CHECK(!NSApp.active || native.keyWindow);
     // Exercise native URL conversion without relying on the remote panel's selection UI.
     const auto selected = detail::PathsFromUrls(
         @[ [NSURL fileURLWithPath:@"/tmp/東京.txt"], [NSURL fileURLWithPath:@"/tmp/a b.txt"] ]);
