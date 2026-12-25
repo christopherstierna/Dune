@@ -1,0 +1,19 @@
+BasedOnStyle: LLVM
+IndentWidth: 2
+UseTab: Never
+ColumnLimit: 110
+BreakBeforeBraces: Attach
+InsertBraces: true
+PointerAlignment: Right
+ReferenceAlignment: Right
+Cpp11BracedListStyle: false
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<Dune/'
+    Priority: 3
+  - Regex: '^<'
+    Priority: 2
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never

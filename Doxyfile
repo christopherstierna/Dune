@@ -1,0 +1,24 @@
+PROJECT_NAME           = Dune
+PROJECT_BRIEF          = "C++23 application framework for native desktop apps"
+PROJECT_NUMBER         = @PROJECT_VERSION@
+OUTPUT_DIRECTORY       = "@PROJECT_BINARY_DIR@/Documentation"
+INPUT                  = "@PROJECT_SOURCE_DIR@/Include/Dune" "@PROJECT_BINARY_DIR@/Include/Dune/Core/Version.hpp"
+RECURSIVE              = YES
+FILE_PATTERNS          = *.hpp
+FULL_PATH_NAMES        = NO
+EXCLUDE_SYMBOLS        = dune::detail*
+EXTRACT_ALL            = NO
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_UNDOC_CLASSES     = YES
+OPTIMIZE_OUTPUT_FOR_C  = NO
+GENERATE_HTML          = YES
+GENERATE_TREEVIEW      = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_NO_PARAMDOC       = NO
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = DUNE_CORE_API= DUNE_WINDOW_API= DUNE_AUDIO_API= DUNE_RENDERER_API= \
+                         DUNE_MATH=1 DUNE_AUDIO=1 DUNE_RENDERER=1

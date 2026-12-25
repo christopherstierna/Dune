@@ -1,0 +1,11 @@
+# Working in Dune
+
+* Read the [architecture](Documentation/Architecture/Overview.md), [roadmap](Documentation/Development/Roadmap.md) and the affected guide linked from [README](README.md) before substantial changes. Preserve existing behavior and invariants.
+* Dune is a C++23 application framework. Core and Window are always built. Math is header-only. Audio depends on Core. Renderer depends on Window. No optional module may become a prerequisite of another.
+* Public API lives in `Include/Dune`. Keep native code and private headers in `Source`. Add Doxygen contracts, export macros for public symbols, examples and tests with any new API. Record compatibility changes in the [changelog](Documentation/Development/CHANGELOG.md).
+* Use PascalCase types, functions, files, directories and enumerators, camelCase variables and fields, snake_case namespaces, UPPER_SNAKE_CASE macros, two spaces and explicit braces. Apply .clang-format and .clang-tidy.
+* Preserve UI main-thread ownership, stable native peer addresses, renderer identity, headless CPU paths and allocation-free audio callbacks. Return meaningful errors for unavailable operations. Validate bounded input before allocating.
+* Use existing vcpkg manifest features or native SDKs. Never auto-install, bootstrap, vendor duplicate dependencies or rely on SDL, GLFW or SFML. No hosted CI or publishing automation.
+* Keep [backend selection](Documentation/Guides/Build.md#automatic-backend-selection) automatic. On Windows and Linux only Renderer requires stb and only Audio requires miniaudio. Follow the [module dependency handoff](Documentation/Development/Roadmap.md#module-dependency-handoff) for native validation.
+* Run `cmake --preset all`, `cmake --build --preset all`, `ctest --preset all` and the affected feature-off build. Check `DuneHeaders`, example targets, static/shared linking, formatting and analysis. See [verification](Documentation/Development/Verification.md) for native, sanitizer, fuzz and consumer checks.
+* Update relevant guides, architectural decisions, capability tables and the [roadmap](Documentation/Development/Roadmap.md) with actual test evidence, unverified hosts, limitations and the next step. Never infer native runtime success from a source review.

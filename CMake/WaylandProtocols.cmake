@@ -1,0 +1,55 @@
+# Protocol XML and the host scanner are build tools only. Each feature is
+# independently optional, including on systems with older protocol bundles.
+find_program(DuneWaylandScanner NAMES wayland-scanner NO_CMAKE_FIND_ROOT_PATH NO_CACHE)
+pkg_get_variable(DuneWaylandProtocolsDir wayland-protocols pkgdatadir)
+list(JOIN DuneWaylandProtocolsDir " " DuneWaylandProtocolsDir)
+if(NOT EXISTS "${DuneWaylandScanner}" OR NOT DuneWaylandProtocolsDir)
+  message(STATUS "Dune Wayland extensions disabled (no scanner or protocol data)")
+  return()
+endif()
+include(CheckLanguage)
+check_language(C)
+if(NOT CMAKE_C_COMPILER)
+  message(STATUS "Dune Wayland extensions disabled (no C compiler)")
+  return()
+endif()
+enable_language(C)
+set(protocol_dir "${CMAKE_CURRENT_BINARY_DIR}/Wayland")
+file(MAKE_DIRECTORY "${protocol_dir}")
+target_include_directories(DuneWindow PRIVATE "${protocol_dir}")
+
+function(dune_wayland_bindings feature)
+  foreach(path IN LISTS ARGN)
+    if(NOT EXISTS "${DuneWaylandProtocolsDir}/${path}.xml")
+      message(STATUS "Dune Wayland ${feature} disabled (missing ${path}.xml)")
+      return()
+    endif()
+  endforeach()
+  foreach(path IN LISTS ARGN)
+    get_filename_component(name "${path}" NAME)
+    set(xml "${DuneWaylandProtocolsDir}/${path}.xml")
+    set(header "${protocol_dir}/${name}-client-protocol.h")
+    set(source "${protocol_dir}/${name}-protocol.c")
+    add_custom_command(OUTPUT "${header}" "${source}"
+      COMMAND "${DuneWaylandScanner}" client-header "${xml}" "${header}"
+      COMMAND "${DuneWaylandScanner}" private-code "${xml}" "${source}"
+      DEPENDS "${xml}" "${DuneWaylandScanner}" VERBATIM)
+    target_sources(DuneWindow PRIVATE "${header}" "${source}")
+  endforeach()
+  target_compile_definitions(DuneWindow PRIVATE DUNE_WAYLAND_${feature}=1)
+  message(STATUS "Dune Wayland ${feature} enabled")
+endfunction()
+
+dune_wayland_bindings(POINTER_PROTOCOLS unstable/pointer-constraints/pointer-constraints-unstable-v1
+  unstable/relative-pointer/relative-pointer-unstable-v1)
+dune_wayland_bindings(ACTIVATION staging/xdg-activation/xdg-activation-v1)
+# The icon protocol references xdg_toplevel_interface, which libdecor keeps private.
+dune_wayland_bindings(ICON staging/xdg-toplevel-icon/xdg-toplevel-icon-v1 stable/xdg-shell/xdg-shell)
+dune_wayland_bindings(TEXT_INPUT unstable/text-input/text-input-unstable-v3)
+dune_wayland_bindings(FRACTIONAL_SCALE staging/fractional-scale/fractional-scale-v1
+  stable/viewporter/viewporter)
+if(EXISTS "${DuneWaylandProtocolsDir}/stable/tablet/tablet-v2.xml")
+  dune_wayland_bindings(TABLET stable/tablet/tablet-v2)
+else()
+  dune_wayland_bindings(TABLET_UNSTABLE unstable/tablet/tablet-unstable-v2)
+endif()

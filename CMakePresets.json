@@ -1,0 +1,87 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "core",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/Build/Presets/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "DUNE_BUILD_TESTS": "ON",
+        "DUNE_BUILD_EXAMPLES": "ON"
+      }
+    },
+    { "name": "math", "inherits": "core", "cacheVariables": { "DUNE_MATH": "ON" } },
+    { "name": "renderer", "inherits": "core", "cacheVariables": { "DUNE_RENDERER": "ON" } },
+    { "name": "audio", "inherits": "core", "cacheVariables": { "DUNE_AUDIO": "ON" } },
+    { "name": "all", "inherits": ["math", "audio", "renderer"] },
+    {
+      "name": "shared",
+      "inherits": "all",
+      "cacheVariables": { "BUILD_SHARED_LIBS": "ON", "CMAKE_BUILD_TYPE": "Release" }
+    },
+    { "name": "asan", "inherits": "all", "cacheVariables": { "DUNE_SANITIZER": "address,undefined" } },
+    { "name": "tsan", "inherits": "all", "cacheVariables": { "DUNE_SANITIZER": "thread" } },
+    {
+      "name": "live",
+      "hidden": true,
+      "inherits": "all",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DUNE_TEST_LIVE": "ON"
+      }
+    },
+    {
+      "name": "live-macos",
+      "inherits": "live",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "live-windows",
+      "inherits": "live",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "live-x11",
+      "inherits": "live",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "DUNE_WINDOW_BACKEND": "X11", "DUNE_TEST_VULKAN": "ON" }
+    },
+    {
+      "name": "live-wayland",
+      "inherits": "live",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "DUNE_WINDOW_BACKEND": "Wayland", "DUNE_TEST_VULKAN": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "core", "configurePreset": "core" },
+    { "name": "math", "configurePreset": "math" },
+    { "name": "renderer", "configurePreset": "renderer" },
+    { "name": "audio", "configurePreset": "audio" },
+    { "name": "all", "configurePreset": "all" },
+    { "name": "shared", "configurePreset": "shared" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "live-macos", "configurePreset": "live-macos" },
+    { "name": "live-windows", "configurePreset": "live-windows" },
+    { "name": "live-x11", "configurePreset": "live-x11" },
+    { "name": "live-wayland", "configurePreset": "live-wayland" }
+  ],
+  "testPresets": [
+    { "name": "core", "configurePreset": "core", "output": { "outputOnFailure": true } },
+    { "name": "math", "configurePreset": "math", "output": { "outputOnFailure": true } },
+    { "name": "renderer", "configurePreset": "renderer", "output": { "outputOnFailure": true } },
+    { "name": "audio", "configurePreset": "audio", "output": { "outputOnFailure": true } },
+    { "name": "all", "configurePreset": "all", "output": { "outputOnFailure": true } },
+    { "name": "shared", "configurePreset": "shared", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } },
+    { "name": "tsan", "configurePreset": "tsan", "output": { "outputOnFailure": true } },
+    { "name": "live-macos", "configurePreset": "live-macos", "output": { "outputOnFailure": true } },
+    { "name": "live-windows", "configurePreset": "live-windows", "output": { "outputOnFailure": true } },
+    { "name": "live-x11", "configurePreset": "live-x11", "output": { "outputOnFailure": true } },
+    { "name": "live-wayland", "configurePreset": "live-wayland", "output": { "outputOnFailure": true } }
+  ]
+}

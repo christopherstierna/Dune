@@ -1,0 +1,16 @@
+#pragma once
+
+#include <string_view>
+
+namespace dune {
+/// Major version, incremented for incompatible API changes.
+inline constexpr int VersionMajor = @PROJECT_VERSION_MAJOR@;
+/// Minor release, incremented for compatible additions.
+inline constexpr int VersionMinor = @PROJECT_VERSION_MINOR@;
+/// Patch release.
+inline constexpr int VersionPatch = @PROJECT_VERSION_PATCH@;
+/// Semantic version of the headers being compiled.
+inline constexpr std::string_view Version = "@PROJECT_VERSION@";
+/// Operating system selected by the build toolchain.
+inline constexpr std::string_view Platform = "@CMAKE_SYSTEM_NAME@";
+} // namespace dune

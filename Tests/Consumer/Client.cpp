@@ -1,0 +1,67 @@
+#include <array>
+#include <string_view>
+
+#include <Dune/Dune.hpp>
+
+static_assert(dune::VersionMajor == 1);
+
+#if !defined(EXPECT_ALL) && (defined(DUNE_MATH) || defined(DUNE_AUDIO) || defined(DUNE_RENDERER))
+#error Unexpected optional usage requirement
+#endif
+int main() {
+  dune::FrameTimer timer;
+  timer.Tick();
+#ifdef EXPECT_ALL
+  // Exercise shared-library exports without opening a device or a dialog.
+  const auto camera = dune::Camera::Open(std::string_view{ "\0", 1 });
+  const std::array faces{ dune::SystemFont{ "Example", "Regular" } };
+  if (camera || camera.error().Code() != dune::ErrorCode::InvalidArgument ||
+      dune::FindSystemFont(faces, "example") != faces.front()) {
+    return 1;
+  }
+  dune::Renderer canvas{ dune::Size2u{ 16, 16 } };
+  dune::AudioMixer mixer;
+  const dune::AudioBuffer pulse{ 24000, { { 1, -1 }, { 0, 0 } } };
+  auto &voice = mixer.CreateBus().AddSound(pulse.Resampled(mixer.SampleRate()));
+  voice.SetResampling(dune::ResamplingMode::WindowedSinc);
+  voice.Play();
+  const auto decode = voice.StartBackgroundDecoding();
+  if (voice.ReadyFrames() != 4 || dune::StandardChannelLayout(6).size() != 6 || decode ||
+      decode.error().Code() != dune::ErrorCode::InvalidState) {
+    return 1;
+  }
+  auto label = dune::LayoutText("ABBA");
+  if (label) {
+    dune::GlyphAtlas page{ { 128, 64 } };
+    auto run = page.Add(*label);
+    if (!run || run->empty() || !label->Rasterize({ .outlineWidth = 1 })) {
+      return 1;
+    }
+  } else if (label.error().Code() != dune::ErrorCode::Unsupported) {
+    return 1;
+  }
+  const auto tile = canvas.CreateTexture(dune::Image{ { 4, 4 }, dune::Color::Red });
+  if (!tile || !canvas.GenerateMipmaps(*tile) || tile->MipLevelCount() != 3) {
+    return 1;
+  }
+  if (!canvas.GetCapabilities().SupportsBlendMode(dune::BlendMode::Multiply)) {
+    return 1;
+  }
+  canvas.BeginFrame();
+  canvas.Clear(dune::Color::White);
+  canvas.SetBlendMode(dune::BlendMode::Multiply);
+  canvas.Draw(dune::Sprite{ .texture = *tile,
+                            .filter = dune::TextureFilter::Trilinear,
+                            .addressX = dune::TextureAddress::Repeat,
+                            .sampleRect = dune::Rectf{ -4, 0, 8, 4 } });
+  canvas.FlushBatch();
+  if (!canvas.EndFrame() || canvas.Statistics().batches != 2 || mixer.SampleRate() == 0) {
+    return 1;
+  }
+  const auto pixels = canvas.ReadPixels();
+  if (!pixels || pixels->At({ 0, 0 }) != dune::Color::Red) {
+    return 1;
+  }
+#endif
+  return dune::PollEvent() ? 1 : 0;
+}

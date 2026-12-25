@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+# Preserve binary example artwork and test fixtures byte for byte.
+*.png binary
+*.jpg binary
+*.gif binary
+*.bmp binary
+*.tga binary
+*.webp binary
+*.hdr binary
+*.qoi binary
+*.wav binary
+*.mp3 binary
+*.flac binary
+*.ogg binary
+*.opus binary

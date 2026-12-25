@@ -1,0 +1,88 @@
+{
+  "name": "dune",
+  "version-semver": "1.0.0",
+  "description": "C++23 application framework for macOS, Windows and Linux",
+  "license": "MIT",
+  "builtin-baseline": "93b43bed9b476f9a4d0b49137cb3f419073f2dfe",
+  "features": {
+    "audio-miniaudio": {
+      "description": "Device and decoder required by DUNE_AUDIO on Windows and Linux",
+      "dependencies": [
+        {
+          "name": "miniaudio",
+          "platform": "windows | linux"
+        }
+      ]
+    },
+    "audio-vorbis": {
+      "description": "Optional Ogg Vorbis decoding",
+      "dependencies": [
+        "libvorbis"
+      ]
+    },
+    "audio-opus": {
+      "description": "Optional Ogg Opus decoding",
+      "dependencies": [
+        "opusfile"
+      ]
+    },
+    "renderer-webp": {
+      "description": "Optional WebP first-frame decoding and exact lossless export",
+      "dependencies": [
+        "libwebp"
+      ]
+    },
+    "renderer-text": {
+      "description": "Optional PangoCairo, HarfBuzz and FreeType text shaping on Linux",
+      "dependencies": [
+        {
+          "name": "pango",
+          "platform": "linux"
+        }
+      ]
+    },
+    "renderer-stb": {
+      "description": "Image decoder required by DUNE_RENDERER on Windows and Linux",
+      "dependencies": [
+        {
+          "name": "stb",
+          "platform": "windows | linux"
+        }
+      ]
+    },
+    "wayland": {
+      "description": "Native Wayland with system libdecor",
+      "dependencies": [
+        {
+          "name": "libxkbcommon",
+          "platform": "linux"
+        },
+        {
+          "name": "wayland",
+          "platform": "linux"
+        }
+      ]
+    },
+    "x11": {
+      "description": "Xlib window backend with XRender cursors, XRandR displays and XInput2 touch",
+      "dependencies": [
+        {
+          "name": "libx11",
+          "platform": "linux"
+        },
+        {
+          "name": "libxrender",
+          "platform": "linux"
+        },
+        {
+          "name": "libxrandr",
+          "platform": "linux"
+        },
+        {
+          "name": "libxi",
+          "platform": "linux"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,187 @@
+# Local verification
+
+Run commands from the repository root. Start with the [build requirements](../Guides/Build.md). No hosted CI or publishing workflow is defined.
+
+## Configurations
+
+The full matrix on Windows and Linux requires [stb and miniaudio](../Guides/Build.md#automatic-backend-selection). Use the `renderer` and `audio` presets to check each dependency independently. The `core` preset needs neither header.
+
+```sh
+cmake --preset all
+cmake --build --preset all
+ctest --preset all
+cmake -P Tests/Matrix.cmake
+```
+
+[Matrix.cmake](../../Tests/Matrix.cmake) runs Core/Window, Math, Renderer, Audio, all modules, shared Release, Debug ASan+UBSan and Debug TSan. The final two presets require Clang or GCC sanitizer runtimes. Run individual supported presets on other toolchains. Separate ASan and TSan. A sanitizer run observes only the paths exercised. The headless tests never require a desktop, GPU or physical endpoint. Headless construction does not eliminate the *build-time* platform SDK requirement.
+
+For the [module dependency handoff](Roadmap.md#module-dependency-handoff), use separate build trees for each provisioned package set. Run `ctest --preset renderer -R '^Renderer$'` with stb and `ctest --preset audio -R '^Audio(Codecs)?$'` with miniaudio after building the corresponding presets. These tests read the [image](../../Tests/Fixtures/Images.md) and [audio](../../Tests/Fixtures/Audio.md) fixtures directly from the source tree. On Linux repeat each preset with `cmake --fresh --preset <name> -DDUNE_WINDOW_BACKEND=Wayland` after checking X11. Supply any package paths again on fresh configuration. On MSVC run the first six presets individually.
+
+AudioCodecs decodes [compressed pulse fixtures](../../Tests/Fixtures/Audio.md) without opening a device. Vorbis and Opus need the [corresponding decoders](../Modules/Audio.md#file-and-device-backends). On macOS, a restricted process can fail conversion to floating-point PCM when system codec services are inaccessible. Rerun with codec access before recording a pass. To isolate PCM and mixer behavior use `ctest --preset audio -R '^Audio$'`.
+
+### Development controls
+
+The standard CMake options panel lists the three [modules](../Guides/Build.md#standard-build). Advanced settings are for development. The presets above enable `DUNE_BUILD_TESTS` and `DUNE_BUILD_EXAMPLES`. `DUNE_TEST_LIVE` adds desktop and device checks to a test build. `DUNE_BUILD_FUZZERS` and `DUNE_SANITIZER` control [instrumented builds](#import-fuzzing). All are disabled by default.
+
+To check headers, examples and the reference, use a standalone checkout. Put Doxygen on PATH before configuring to make the `DuneDocs` target available.
+
+```sh
+cmake --preset all
+cmake --build --preset all --target DuneHeaders DuneExamples
+cmake --build --preset all --target DuneDocs
+```
+
+`DuneHeaders` compiles each public source header independently. Open `Build/Presets/all/Documentation/html/index.html` for the reference. The [Doxyfile](../../Doxyfile) is a CMake template. Graphviz is unnecessary. The reference includes all source headers, even optional APIs. Check component availability against the installed package.
+
+## Live desktop presets
+
+Run the three commands below from a logged-in desktop. Replace `live-windows` with the preset for the current host. Use a compiler developer shell with Ninja and provision the [platform packages](../Guides/Build.md#automatic-backend-selection) first. These Release presets build all modules and examples, show test windows and queue silence to the default audio device.
+
+```sh
+cmake --preset live-windows
+cmake --build --preset live-windows
+ctest --preset live-windows
+```
+
+| Preset | Graphics and session requirements |
+| --- | --- |
+| `live-windows` | Windows SDK, Direct2D, Direct3D 11 hardware, desktop OpenGL and WGL |
+| `live-x11` | X11 session, OpenGL with EGL, Vulkan SDK with glslc and Vulkan-Hpp, Vulkan hardware and Xlib presentation |
+| `live-wayland` | Wayland session with libdecor, OpenGL with EGL and wayland-egl, the same Vulkan SDK and Wayland presentation |
+| `live-macos` | AppKit, Metal and OpenGL. Add `-DDUNE_TEST_VULKAN=ON` at configure time to exercise an installed Vulkan SDK. |
+
+Use the separate Linux presets to exercise both protocols. For a live build without the Vulkan SDK, pass `-DDUNE_TEST_VULKAN=OFF` at configure time. The OpenGL example and its test are skipped when the SDK is absent. Use CTest filters to omit unavailable devices, for example `ctest --preset live-macos -E '^AudioDevice$'`. Record skipped checks. Use the headless presets on machines without a desktop.
+
+## Window images and strokes
+
+On Windows or X11 enable `DUNE_BUILD_TESTS`, `DUNE_TEST_LIVE` and `DUNE_BUILD_EXAMPLES`. Run `ctest --test-dir <build> -R "^(Windows|WindowImages)$" --output-on-failure` on a live desktop. [WindowImages](../../Tests/WindowImages.cpp) checks independent set, replacement and reset by drawing the Win32 handles onto white or reading the X11 property. The test also inspects native window styles or Motif hints before the icon checks. On X11 it checks opacity requests when advertised. A skip on X11 means the window manager did not advertise `_NET_WM_ICON`. Repeat with and without XRender development files in separate X11 build trees.
+
+Open `DuneWindowMultipleWindows`, move the pointer between the windows and check transparency and the top-left hotspot. Press `r` in each window and check icon reset where supported. Close one window and check the other again. Press `f` to request focus on the other window, then repeat after closing it. On Wayland check both protocol-enabled and fallback builds. Verify cursor transparency, icon reset, rectangular padding and the `Unsupported` response without an icon manager. Check activation after a focused key press, cancellation on focus loss and closing the target while a token is pending. With Renderer enabled, run `Renderer` for stroke edge and dash coverage. Inspect the airship wake in [The Crossing](#renderer-showcase) on each available backend.
+
+## Pointer modes and frame changes
+
+Run `Windows` on a live desktop. It checks release requests, unavailable modes and hidden-window rejection where supported, plus repeated frame toggles and window moves. `AppKit` checks title, responder, content bounds, size limits, native identity and simulated fullscreen transition rejection. The automated checks avoid grabbing a user's desktop pointer.
+
+Run [DuneInputPointerModes](../../Examples/Input/PointerModes.cpp) in a normal desktop session. Press Escape at any time to release or Q to quit.
+
+1. Toggle decorations with D. Check that the title, size limits, resize policy and input still work after restoring them. On Win32 try a maximized window and expect `InvalidState`. On Linux compare floating and tiled windows. Use O to check opacity and reset it where available. On Windows the example requests a layered window. Run the Win32 test to check byte alpha and the default OpenGL window class separately.
+2. With the pointer over the content, press C on a supporting backend and move to each edge. Check that absolute input stays inside, including after geometry changes. Switch to R and check for continuous logical deltas with no reversing spike on recenter or release.
+3. Switch applications, minimize or close the owner. Check that the desktop pointer is free and returning to the window does not reacquire it. On Windows include a native menu and a multi-monitor DPI change. On X11 test rapid motion and a partly offscreen window. Follow the [Wayland checks](../Backends/Wayland.md#native-validation-still-needed) with and without the protocol tools.
+
+## Displays, composition and controllers
+
+Enable `DUNE_BUILD_TESTS`, `DUNE_TEST_LIVE` and `DUNE_BUILD_EXAMPLES` in a desktop session. Run `ctest --test-dir <build> -R "^(Events|Windows|Win32)$" --output-on-failure`. [Events](../../Tests/Events.cpp) covers refresh math, Wayland batches, controller normalization, XInput mappings and changes without hardware. [Windows](../../Tests/Windows.cpp) exercises snapshots before window creation and with two windows, gamepad ranges and final teardown. It runs on every desktop backend. [Win32](../../Tests/Win32.cpp) is Windows-only and uses synthetic input on two hidden windows.
+
+1. Run [DuneWindowDisplays](../../Examples/Window/Displays.cpp) and repeat with `--watch`. Connect, rotate, mirror and disconnect a display. Change the mode, scale and primary where possible. Compare current Hz, physical mode dimensions and desktop bounds to the host. On X11 try both RandR and Xlib-only builds. Expect `Unsupported` without client support or a compatible server. Follow the [Wayland checks](../Backends/Wayland.md#output-snapshots) for integer scale, approximate geometry and no primary.
+2. Run [DuneInputTextInput](../../Examples/Input/TextInput.cpp) on Windows with a live Japanese or Chinese IME. Compose, change candidates, commit, cancel, change input language and move focus. Ensure the old preview clears, native candidates work and committed Unicode arrives once. Repeat with supplementary characters. Check that plain typing does not create pre-edit updates.
+3. Run [DuneInputGamepad](../../Examples/Input/Gamepad.cpp) before attaching a device. Connect during `WaitEvent`, move the left stick, press and release the lower face button, unplug, wait for the removal and reconnect. Verify a new ID. Repeat with two controllers. Check both X11 and Wayland with readable Linux joystick devices. Also check a build without joystick headers, and verify a permission error when every available pad is inaccessible.
+4. For deliberate hardware testing on a supported controller, add `--vibrate` and press the lower face button for a short pulse. On Windows check replacement and unplug while vibrating, and pause the UI thread after a request to check that the pulse ends independently. On Linux verify only the matching pad responds and repeat without write access to its evdev sibling. In that case expect `Unsupported`. Automated tests do not request a real pulse.
+
+5. Repeat the IME test on X11 and Wayland with two windows, including cancellation during a focus change and a run without protocol bindings. Test tilt, hover, pressure and tip release in DuneWindowMultipleWindows. On Wayland move a window 801 × 602 logical units onto a 125% output. With fractional scaling the framebuffer should be 1001 × 753. Test with and without viewporter.
+6. Only in a session suited for display changes, run `DuneWindowDisplays --exclusive WIDTH HEIGHT` with an advertised resolution. F enters or exits, Q closes. Test switching applications, exiting and restoration of the original mode. Verify an unsupported mode leaves the desktop untouched. Wayland should refuse. Automated tests never request a real mode change.
+
+## Clipboard, file drops and contacts
+
+[Events](../../Tests/Events.cpp) checks local file URI handling, malformed UTF-8, remote paths and file and byte limits. [Contacts](../../Tests/Contacts.hpp) exercises Win32 and Linux contact tracking, normalized coordinates, pressure, tilt, frame limits and cancellation without a digitizer. The native [Win32 test](../../Tests/Win32.cpp) also checks orphan pointer messages. The automated tests leave the desktop clipboard alone.
+
+1. In a disposable session with test data, run [DuneInputTextInput](../../Examples/Input/TextInput.cpp). Use Ctrl+C to replace the clipboard with a sample and Ctrl+V to check it. Try a second Dune process and a native editor in both directions. Check non-ASCII text, empty strings, selection replacement and owner shutdown. The sample reports pasted byte counts without printing the contents.
+2. On X11, include a Latin-1 owner, incremental transfers, a receiver that stops responding and a copy that exceeds the [limits](../Backends/Window.md#linux-clipboard-and-drops). On Wayland, check keyboard focus, a fresh key or pointer button interaction, the case without a seat data device, focus loss during transfer and an abandoned pipe.
+3. Drop local files containing spaces, plus signs, percent signs and Unicode. Confirm that each path is decoded once and routed to the intended window. Cancel a drag, close a target during a drop and try a remote URL. Check that the source files remain in place. No drop should open a file automatically.
+4. On Windows run [DuneWindowMultipleWindows](../../Examples/Window/MultipleWindows.cpp) on a secondary display. Use two simultaneous contacts, then minimize or switch focus while touching the screen. Check cancellation and reuse of IDs. For pen input try hover, increasing pressure, tilt and release at 125% and 150% scaling. Compare logical pen coordinates with pointer coordinates. Native compatibility mouse or gesture messages may also arrive.
+5. On Linux run [DuneWindowMultipleWindows](../../Examples/Window/MultipleWindows.cpp) with a touchscreen. Verify a contact at the window center reports approximately (0.5, 0.5) and dragging outside clamps the values. Touch both windows and close one. Check that subsequent samples go only to the surviving window. On X11 test builds with and without Xi, a server without 2.2 support and cancellation on unmap. On Wayland test seat touch removal, compositor gesture cancellation, ID reuse and high DPI. Press and release Shift alone, checking `Input().Modifiers()` after draining events each time. Repeat while switching keyboard focus.
+
+## Renderer showcase
+
+With Renderer, tests and examples enabled, run `ctest --test-dir <build> -R "^(Showcase|MetalShowcase)$" --output-on-failure`. [Showcase](../../Tests/Showcase.cpp) draws offscreen, compares individual layers, advances the animation and checks camera bounds, letterboxing, pause and reset. The Metal case requires `DUNE_TEST_LIVE`. The software scene is intentionally substantial. A Debug build under TSan took about 94 seconds on the M5.
+
+Run [The Crossing](../../Examples/README.md#the-crossing) with `--software --once` on a desktop and `--metal --once` on a supported Mac. Save a reproducible headless frame with `--save Build/Software.qoi`. Repeat with `--metal --save Build/Metal.qoi`. Compare decoded RGBA channels. Record the count and location of differences beyond two byte levels. Very small transform differences at polygon or antialiasing boundaries can change individual coverage samples. Verify moving the pointer, wheel zoom, layer selection and pause in an interactive session.
+
+## Batch and streaming regressions
+
+Run `Batching` on every platform and `MetalBatching` on a supported Mac. [Batching.cpp](../../Tests/Batching.cpp) compares every channel with a frame flushed after each eligible draw. It checks the inline limit, disjoint and overlapping sprites, trilinear filtering, path and scissor changes, resource lifetime and a target transition. Run `DuneRendererFont` on Windows and macOS and compare the reported frame and metrics to the installed font. The Renderer test also checks vertical padding, hit tests and invalid dimensions.
+
+Run `Audio` and `AudioCodecs` for streamed mixer voices, short queues, resampling, loops, starvation, repeated cancellation and asynchronous decode failures. Repeat under both sanitizer configurations. For output tests run `DuneAudioStreamPlayback` with a long silent WAVE and each [silent fixture](../../Tests/Fixtures/Audio.md). Record the input sample rate, starved voice frames and peak footprint. A zero voice counter does not measure output queue starvation or hardware gaps.
+
+`AudioDevice` opens the default endpoint, rejects a nonexistent name without invalidating the old endpoint, reopens the default, selects it explicitly when unique and attempts a second unique endpoint if available. It queues only silence. Record whether the log actually confirms the additional output. Verify mono, stereo, quad, 5.1 and 7.1 routing with known speaker tests on matching hardware, and unplug/reconnect on a dedicated test device. Repeated recovery must neither leak endpoints nor access a released queue.
+
+## Blend modes
+
+Run `Renderer` on each backend and `Metal` on macOS. [Reference pixels](../../Tests/Renderer.cpp) cover opaque and translucent overlap, hidden RGB, saturation, mask rounding, clipped sprites, partial coverage and state reset. Run [DuneRendererBlendModes](../../Examples/Renderer/BlendModes.cpp) with `--once` to cycle all modes and exit, then with `--metal --once` on a supported Mac. Omit `--once` to inspect each mode by clicking. The title identifies the operation. The checkerboard should appear through erased regions.
+
+## Texture sampling and QOI
+
+Run `Renderer` on each platform and `Metal` on a supported Mac. The tests cover frame-relative addressing, negative coordinates, half-texel seams, transparent and odd-sized mip levels, invalidation through aliases and render targets, trilinear filtering and the QOI corpus. Run `DuneRendererTextureSampling Build/Sheet.qoi` with the destination directory already present. On macOS repeat with `--metal Build/MetalSheet.qoi`. Compare decoded RGBA values with one byte of tolerance per channel. Nearest, linear and trilinear results appear from left to right. The lower row deliberately minifies fine stripes.
+
+## Static analysis and formatting
+
+Use clang-format and clang-tidy from a recent LLVM distribution. On Homebrew the tools may be under `$(brew --prefix llvm)/bin`. Run analysis on translation units selected for the active target. Mac-specific compilation cannot check unbuilt Windows or Linux sources.
+
+```sh
+find Include Source Examples Tests Benchmarks \( -name '*.hpp' -o -name '*.cpp' -o -name '*.mm' \) \
+  -print0 | xargs -0 clang-format --dry-run --Werror
+clang-tidy -p Build/Presets/all Source/Core/*.cpp Source/Window/Window.cpp
+```
+
+## Installation and embedding
+
+```sh
+cmake --install Build/Presets/shared --prefix "$PWD/Build/StageShared"
+cmake -DDUNE_PREFIX="$PWD/Build/StageShared" -DALL_MODULES=ON -P Tests/Consumer.cmake
+cmake -S Tests/Consumer -B Build/Embedded -G Ninja -DDUNE_SOURCE="$PWD"
+cmake --build Build/Embedded
+ctest --test-dir Build/Embedded --output-on-failure
+```
+
+Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds five clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check camera and font exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete codec configurations and checks that Window remains usable when optional components lack required targets.
+
+Use a fresh install prefix if the source tree moves, because the consumer cache records the absolute path. Repeat the embedded build in a fresh directory with `-DUSE_FETCH_CONTENT=ON` for local FetchContent. Install `Build/Presets/core` separately and omit `ALL_MODULES` to check a minimal client. Missing required components must fail configuration.
+
+## Import fuzzing
+
+Use a Clang distribution with libFuzzer, including its matching runtimes. On this host Homebrew LLVM provided them. Build in an isolated tree. Use short, redistributable or locally generated valid samples and keep new failing inputs outside the tracked tree until reduced and added as regressions.
+
+```sh
+cmake -S . -B Build/Fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
+  -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_FUZZERS=ON \
+  -DDUNE_SANITIZER=address,undefined
+cmake --build Build/Fuzz
+ctest --test-dir Build/Fuzz --output-on-failure
+mkdir -p Build/Fuzz/Images Build/Fuzz/Audio
+cd Build/Fuzz
+./FuzzImage Images ../../Tests/Fixtures/Images -seed=20261225 -runs=50000 -max_len=4096
+./FuzzAudio Audio ../../Tests/Fixtures/Audio -seed=20261225 -runs=30000 -max_len=8192
+```
+
+The first directory receives new mutations. Keep the source fixtures second so libFuzzer only reads them. Use empty output directories to repeat the initial seed set. The shared corpus covers PNG, BMP, GIF, JPEG, TGA, HDR, WebP, QOI, WAVE, FLAC, MP3, Vorbis and Opus. On macOS, supply stb and miniaudio separately and repeat with `-DDUNE_TEST_PORTABLE_CODECS=ON` and the optional packages. This check uses the Windows and Linux code paths. The production manifest filters these two packages to Windows and Linux. Run the corresponding CTest cases first to confirm successful decoding in the same environment. These are bounded regression runs. Platform libraries are not rebuilt with coverage instrumentation. [Audio import limits](../Modules/Audio.md#decoder-limits) document the WAVE truncation and FLAC comment regressions.
+
+## Performance
+
+```sh
+cmake --preset shared
+cmake --build --preset shared --target DuneBenchmark
+Build/Presets/shared/DuneBenchmark
+```
+
+[Benchmark.cpp](../../Benchmarks/Benchmark.cpp) warms once, then times 21 operations on a steady clock and prints the median and nearest-rank 95th percentile in microseconds. The reported byte count is active data size, excluding allocator overhead, scratch storage, driver allocations and object headers. Each workload returns a checksum. The default transform test updates 65,536 points. Renderer measures two 640 × 480 CPU frames separately. One draws 100 circles. The other strokes a two-segment route with width 3, round caps, a repeating 6-on/4-off pattern and single-sample coverage. Both include the clear. Their checksums count candidate pixels. Use the Renderer tests for pixel correctness. Audio adds 16 looping voices mixed into 4,096 stereo frames at 48 kHz, sharing one source buffer. Two more cases compare linear with windowed-sinc conversion from 48 to 44.1 kHz. Filter setup is outside the measurement. Compare identical configurations, compilers, hardware and power states. Record any new optimization against an unmodified baseline. There is no performance pass/fail threshold.
+
+On a supported Mac run `Build/Presets/shared/DuneBenchmark --metal` to time 4,096 disjoint 8 × 8 translucent sprites on a 512 × 512 target, first with a boundary after every sprite and then with automatic batching. Each sample includes clear, encoding, GPU completion and full readback. The data size counts the target, texture and readback. The checksum samples the final pixel. Use MetalBatching for full image equivalence. The mixed and overlapping cases also compare 2,500 instances of varying width, include the instance data size and sum all final pixels. Record median, p95, dispatch count and peak process memory. Run `DuneRendererEffects` and `DuneRendererEffects --metal` to exercise masks and integer scaling. Expect different tints and edge coverage when the hardware path adds the example shader and MSAA.
+
+## Native graphics
+
+Use a [live preset](#live-desktop-presets). On Windows it exercises Direct2D and D3D11. To require the Vulkan SDK and run Vulkan device tests, add `-DDUNE_TEST_VULKAN=ON`. Select X11 and Wayland in separate Linux build directories. Run `ctest --test-dir <build> -R "Renderer|Batching|Showcase|Presentation|Vulkan|Direct2D|Native" --output-on-failure`. For the standalone integrations, configure `core` in a separate build directory with `-DDUNE_TEST_LIVE=ON` and any Vulkan override. On Vulkan use `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` and enable synchronization checks with `VK_LAYER_VALIDATE_SYNC=1` on recent SDKs. Compare with a build without shaderc. No runtime compiler should disable only custom HLSL shaders.
+
+Test more than one live window, minimize and restore, resize across scale factors, switch displays and close during drawing. Validate the [presentation formats and queue limits](../Backends/Renderer.md#native-compute-backends). Check debug layer diagnostics. On a dedicated test device exercise removal and recreation of the renderer from retained CPU assets. Avoid fault injection on a shared desktop. Run `DuneBenchmark --vulkan` or `DuneBenchmark --direct2d` and record adapter, driver, peak process memory, dispatches and timings. Compare `DuneRendererShowcase --save Build/CPU.qoi` with the matching hardware flag. A driver pass on macOS does not establish correct X11, Wayland or Windows surface behavior.
+
+## Typography
+
+Run Renderer, SystemFonts and DuneRendererFont on each text backend. To require Pango on Linux or test it in place of CoreText on a Mac with the same packages, configure `-DDUNE_TEST_PANGO=ON` and test with `DISPLAY` and `WAYLAND_DISPLAY` unset. The test binary uses local fonts when available. Run `DuneRendererFont path/to/font.ttc 1` and verify the selected face. On a variable font inspect the listed ranges, then pass `0 wght=600 Build/Label.qoi` with a supported value. Test private font data after the caller overwrites its bytes. Verify unknown axes and malformed directories fail. Check hit tests at wrapping boundaries and mixed-direction runs with supplementary characters. Compare outlines and shadows with padded layouts. Verify that clearing an atlas releases its cached entries and that a new layout cannot alias a stale glyph from a different face.
+
+Use `DuneRendererFont --list` and select a listed family and style with `--system`. Try a fabricated face to verify the error path. On Windows and macOS, use `--pick` to check the preview, choose a non-default style and cancel on a second run. The live `MacFontPicker` test automatically accepts and cancels its own dialog.
+
+## Webcam capture
+
+The [Camera test](../../Tests/Camera.cpp) uses synthetic inputs and never requests camera access. It checks row padding, bottom-up storage, color conversion, invalid dimensions, timeout, disconnection and image lifetime. The [Webcam test](../../Tests/Webcam.cpp) draws synthetic frames offscreen, checking aspect ratio, orientation, texture reuse and size changes. Keep physical capture opt-in, even with live presets.
+
+Run `DuneRendererWebcam --once` to present a live frame without saving an image. With no arguments, check that the preview continues through wide and tall window sizes and stops when you press Escape.
+
+With permission to use a test camera, follow the [camera guide](../Modules/Camera.md). Compare `--list` against the OS list, try a selected input with `--preview` and save one `.qoi` to a disposable file. Reopen it with `ImportImage` and check orientation, colors, alpha and dimensions. Test permission denial, busy devices, unplug during preview and reopening. Record the platform, device, selected format and results separately from synthetic tests.
