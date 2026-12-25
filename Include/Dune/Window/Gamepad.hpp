@@ -71,11 +71,11 @@ struct AxisCalibration {
 
 /// Latest normalized OS readings with the standard button mapping, before user calibration.
 struct GamepadState {
-  GamepadId id{};
-  std::string name; ///< Device label. May be shared by multiple devices.
-  Flags<GamepadButton> buttons;
-  std::array<float, 6> axes{}; ///< Indexed by GamepadAxis.
-  bool vibration{};            ///< A haptic output is advertised by the controller.
+  GamepadId id{};               ///< Stable until disconnection.
+  std::string name;             ///< Device label. May be shared by multiple devices.
+  Flags<GamepadButton> buttons; ///< Buttons held in this snapshot.
+  std::array<float, 6> axes{};  ///< Indexed by GamepadAxis.
+  bool vibration{};             ///< A haptic output is advertised by the controller.
   /// Current value of a valid axis.
   [[nodiscard]] float Axis(GamepadAxis axis) const {
     return axes.at(static_cast<std::size_t>(axis));
@@ -93,20 +93,20 @@ struct GamepadState {
 
 /// One controller appeared or disappeared.
 struct EventGamepadConnection {
-  GamepadId id;
-  bool connected;
+  GamepadId id;   ///< Source controller.
+  bool connected; ///< True for arrival and false for removal.
 };
 /// A mapped button changed state.
 struct EventGamepadButton {
-  GamepadId id;
-  GamepadButton button;
-  bool pressed;
+  GamepadId id;         ///< Source controller.
+  GamepadButton button; ///< Button whose state changed.
+  bool pressed;         ///< True for press, false for release.
 };
 /// An analog input changed its normalized value.
 struct EventGamepadAxis {
-  GamepadId id;
-  GamepadAxis axis;
-  float value;
+  GamepadId id;     ///< Source controller.
+  GamepadAxis axis; ///< Analog control that moved.
+  float value;      ///< Stick in [-1,1] or trigger in [0,1].
 };
 /// @}
 } // namespace dune

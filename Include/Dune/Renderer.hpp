@@ -2,15 +2,19 @@
 
 #include <array>
 #include <chrono>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
+#include <Dune/Core/Error.hpp>
 #include <Dune/Core/Transform.hpp>
 #include <Dune/Renderer/Camera.hpp>
+#include <Dune/Renderer/Devices.hpp>
 #include <Dune/Renderer/Image.hpp>
 #include <Dune/Renderer/Text.hpp>
 
@@ -34,6 +38,28 @@ enum class RendererBackend {
   Vulkan,   ///< Vulkan 1.1 compute with native swapchain presentation when built with the SDK.
   Auto      ///< Try Metal on macOS, Direct2D on Windows or Vulkan on Linux, then Software.
 };
+/// Owned adapter information. Missing metadata and software rendering leave individual fields empty.
+struct RendererDeviceInfo {
+  std::optional<std::string> name;          ///< Native adapter name.
+  std::optional<std::string> vendor;        ///< Manufacturer name or decimal vendor ID.
+  std::optional<std::string> driverVersion; ///< Platform-specific version, raw decimal value on Vulkan.
+};
+
+/// An unsuccessful concrete attempt made by automatic selection.
+struct RendererFallback {
+  RendererBackend backend; ///< Native backend that failed.
+  Error reason;            ///< Failure category and owned initialization message.
+};
+
+/// Owned initialization snapshot. Success is specific to the target used at construction.
+struct RendererDiagnostics {
+  RendererBackend requested;                ///< Original request, possibly Auto.
+  RendererBackend backend;                  ///< Actual implementation, fixed for the renderer's lifetime.
+  bool windowAttached;                      ///< A window was attached. Use EndFrame to check a presentation.
+  RendererDeviceInfo device;                ///< Best-effort metadata from the selected device.
+  std::optional<RendererFallback> fallback; ///< Present only after a failed automatic GPU attempt.
+};
+
 /// Compositing in the selected renderer color space. Color blends from Multiply to Exclusion use
 /// source-over alpha and affect only the overlap of source and destination.
 /// Destination masks apply only within the covered primitive and current clip.
@@ -300,6 +326,23 @@ public:
   /// Return a fresh snapshot of concrete offscreen backends in declaration order, starting
   /// with Software. Excludes Auto. GPU probes can compile shaders, so avoid per-frame calls.
   [[nodiscard]] static std::vector<RendererBackend> AvailableBackends();
+
+  /// Initialize a temporary 1x1 offscreen target and return its diagnostics, including Auto fallback.
+  /// The same errors as TryCreate apply. A successful probe cannot establish window presentation support.
+  [[nodiscard]] static std::expected<RendererDiagnostics, Error> ProbeBackend(RendererBackend backend);
+  /// Create an offscreen renderer. Returns Unsupported for a missing implementation, InvalidArgument
+  /// for invalid options or size, and Platform for a native failure. Allocation failure may throw.
+  /// Only Auto permits a retry with Software. Explicit requests remain strict.
+  [[nodiscard]] static std::expected<Renderer, Error>
+  TryCreate(Size2u size, RendererBackend backend = RendererBackend::Software,
+            PixelFormat format = PixelFormat::Rgba8Srgb);
+  /// As above, attaching to a live main-thread window. Keep the window in place until renderer teardown.
+  /// Passing a closed or moved-from window returns InvalidState.
+  [[nodiscard]] static std::expected<Renderer, Error>
+  TryCreate(Window &window, RendererBackend backend = RendererBackend::Software,
+            PixelFormat format = PixelFormat::Rgba8Srgb);
+  /// Return owned selection details on the renderer's thread without re-probing or changing devices.
+  [[nodiscard]] RendererDiagnostics Diagnostics() const;
 
   /// Allocate a transparent offscreen surface. Throws if the backend cannot initialize.
   explicit Renderer(Size2u size, RendererBackend backend = RendererBackend::Software,

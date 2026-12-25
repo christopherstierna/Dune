@@ -214,6 +214,36 @@ struct DirectWriteLayout final : TextEngine {
     return lines.size();
   }
 
+  void CollectGeometry(TextGeometry &map) const override {
+    const auto &bytes = Indices().bytes;
+    float top = static_cast<float>(bounds.top);
+    UINT32 index{};
+    for (const auto &line : lines) {
+      FLOAT x{}, y{};
+      DWRITE_HIT_TEST_METRICS hit{};
+      layout->HitTestTextPosition(index, FALSE, &x, &y, &hit);
+      map.Line(bytes[index], x, top, line.height, top + line.baseline);
+      top += line.height;
+      index += line.length;
+    }
+    // Query once per shaped cluster. A ligature can cover several
+    // graphemes and carry one shared advance.
+    for (index = 0; index < count;) {
+      FLOAT x{}, y{};
+      DWRITE_HIT_TEST_METRICS hit{};
+      if (FAILED(layout->HitTestTextPosition(index, FALSE, &x, &y, &hit)) || hit.textPosition > count ||
+          hit.length > count - hit.textPosition || hit.textPosition + hit.length <= index) {
+        break;
+      }
+      const bool rtl = (hit.bidiLevel & 1) != 0;
+      const auto right = hit.left + hit.width;
+      const auto end = hit.textPosition + hit.length;
+      map.Edge(bytes[hit.textPosition], false, rtl ? right : hit.left);
+      map.Edge(bytes[end], true, rtl ? hit.left : right);
+      index = end;
+    }
+  }
+
   std::optional<std::size_t> HitTest(Vector2f point) const override {
     BOOL trailing{}, inside{};
     DWRITE_HIT_TEST_METRICS hit{};
@@ -222,7 +252,7 @@ struct DirectWriteLayout final : TextEngine {
     }
     // Padding still maps to the nearest insertion point. Move past the
     // complete cluster on its trailing half, including surrogate pairs.
-    return hit.textPosition + (trailing ? hit.length : 0u);
+    return std::min(count, hit.textPosition + (trailing ? hit.length : 0u));
   }
 
   std::optional<Vector2f> CharacterPosition(std::size_t index) const override {
@@ -580,7 +610,7 @@ std::expected<void, Error> EnumerateFonts(FontCatalog &catalog) {
 }
 
 std::expected<std::shared_ptr<TextEngine>, Error> ShapeText(std::string_view text, TextStyle style) {
-  const auto content = Wide(text);
+  const auto content = text.empty() ? std::wstring{ L"\u200b" } : Wide(text);
   auto name = style.fontData.empty() ? Wide(style.fontName) : std::wstring{};
   if (content.empty()) {
     return std::unexpected(Error{ ErrorCode::InvalidData, "Invalid UTF-8 text" });
@@ -688,9 +718,12 @@ std::expected<std::shared_ptr<TextEngine>, Error> ShapeText(std::string_view tex
     return std::unexpected(Error{ ErrorCode::Platform, "Cannot read DirectWrite line metrics" });
   }
   auto result = std::make_shared<DirectWriteLayout>(*bounds, *metrics, std::move(layout), std::move(lines),
-                                                    count, style.color);
+                                                    text.empty() ? 0 : count, style.color);
   result->registration = std::move(registration);
   result->axes = std::move(axes);
+  if (text.empty()) {
+    return result;
+  }
   ComPtr<Collector> collector;
   collector.Attach(new Collector(*result, factory));
   if (FAILED(result->layout->Draw(nullptr, collector.Get(), 0, 0))) {

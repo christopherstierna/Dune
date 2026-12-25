@@ -1,4 +1,5 @@
 #include "../Source/Window/GamepadEvents.hpp"
+#include "../Source/Window/KeyMapping.hpp"
 #include "../Source/Window/LinuxGamepad.hpp"
 #include "../Source/Window/LinuxInput.hpp"
 #include "../Source/Window/Peer.hpp"
@@ -10,6 +11,12 @@
 #include "Check.hpp"
 #include "Contacts.hpp"
 
+#ifndef _WIN32
+#include "../Source/Window/LinuxWake.hpp"
+
+#include <poll.h>
+#endif
+
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -19,6 +26,70 @@
 #include <Dune/Dune.hpp>
 
 namespace {
+void TestKeyboard() {
+  using namespace dune;
+  using namespace dune::detail;
+  static_assert(ApplePosition(53) == PhysicalKey::Escape && AppleKey(ApplePosition(53), 0) == Key::Escape);
+  static_assert(WindowsPosition(1) == PhysicalKey::Escape && CharacterKey(27) == Key::Escape);
+  static_assert(XkbPosition("ESC") == PhysicalKey::Escape && XkbKey(0xff1b) == Key::Escape);
+  static_assert(ApplePosition(13) == WindowsPosition(17) && XkbPosition("AD02") == PhysicalKey::W);
+  static_assert(AppleKey(ApplePosition(13), 'z') == Key::Z);
+  static_assert(WindowsPosition(0x11d) == PhysicalKey::RightControl);
+  static_assert(ApplePosition(76) == PhysicalKey::KeypadEnter);
+  static_assert(XkbKey(0xffd5) == Key::F24 && XkbPosition("FK24") == PhysicalKey::F24);
+  static_assert(ApplePosition(9999) == PhysicalKey::Unknown && WindowsPosition(9999) == PhysicalKey::Unknown);
+  static_assert(XkbPosition("???") == PhysicalKey::Unknown && XkbKey(0x1008ff01) == Key::Unknown);
+  CHECK(KeyName(PhysicalKey::W) == "W" && KeyName(Key::Escape) == "Escape");
+  CHECK(KeyName(Key::Unknown) == "Unknown" && KeyName(PhysicalKey::Unknown) == "Unknown");
+  // Deliberately replay an out-of-range value from a newer keyboard recording.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  CHECK(KeyName(static_cast<PhysicalKey>(999)) == "Unknown");
+  CHECK(KeyName(Key::PageDown) == "Page Down");
+#ifdef __APPLE__
+  static_assert(Modifier::Primary == Modifier::Super);
+#else
+  static_assert(Modifier::Primary == Modifier::Control);
+#endif
+  InputState state;
+  const EventKey legacy{ 100, 'A', {}, true, false };
+  CHECK(legacy.key == Key::Unknown && legacy.physical == PhysicalKey::Unknown);
+  CHECK(!Shortcut{}.Matches(legacy) && !Shortcut{ PhysicalKey::Unknown }.Matches(legacy));
+  state.Apply({ 7, legacy });
+  CHECK(state.Pressed(100) && !state.Pressed(Key::Unknown) && !state.Pressed(PhysicalKey::Unknown));
+
+  const auto modifiers = Flags{ Modifier::Primary } | Modifier::Shift;
+  Shortcut binding{ Key::Z, modifiers };
+  EventKey key{ 17, 'z', modifiers | Modifier::CapsLock, true, false, Key::Z, PhysicalKey::W };
+  CHECK(binding.Matches(key) && !Shortcut{ Key::Z, Modifier::Primary }.Matches(key));
+  state.Apply({ 7, key });
+  CHECK(state.Pressed(17) && state.Pressed(Key::Z) && state.Pressed(PhysicalKey::W));
+  key.repeated = true;
+  CHECK(!binding.Matches(key));
+  binding.allowRepeat = true;
+  CHECK(binding.Matches(key));
+  state.Apply({ 7, key });
+  key.key = Key::W; // Switching layouts does not move the key or strand the earlier press.
+  CHECK(!binding.Matches(key));
+  binding.key = PhysicalKey::W;
+  CHECK(binding.Matches(key));
+  key.pressed = false;
+  key.repeated = false;
+  CHECK(!binding.Matches(key));
+  state.Apply({ 7, key });
+  CHECK(!state.Pressed(17) && !state.Pressed(Key::Z) && !state.Pressed(PhysicalKey::W));
+
+  key.pressed = true;
+  state.Apply({ 7, key });
+  key.scanCode = 19;
+  key.physical = PhysicalKey::R;
+  state.Apply({ 7, key });
+  key.pressed = false;
+  state.Apply({ 7, key });
+  CHECK(state.Pressed(Key::W) && state.Pressed(PhysicalKey::W) && !state.Pressed(PhysicalKey::R));
+  state.Apply({ 7, EventFocus{ false } });
+  CHECK(!state.Pressed(Key::W) && !state.Pressed(PhysicalKey::W) && !state.Modifiers());
+}
+
 void TestFileDrops() {
   using namespace dune::detail;
 #if defined(__linux__)
@@ -78,6 +149,20 @@ void TestFileDrops() {
 
 void TestLinuxInput() {
   using namespace dune;
+#ifndef _WIN32
+  // Exercise the nonblocking wake path independently of Xlib and Wayland.
+  auto &pipe = detail::WakePipe::Instance();
+  const auto flags = fcntl(pipe.Reader(), F_GETFL);
+  CHECK(flags >= 0 && (flags & O_NONBLOCK));
+  pipe.Drain();
+  pollfd descriptor{ pipe.Reader(), POLLIN, 0 };
+  CHECK(poll(&descriptor, 1, 0) == 0);
+  pipe.Signal();
+  pipe.Signal();
+  CHECK(poll(&descriptor, 1, 0) == 1 && (descriptor.revents & POLLIN));
+  pipe.Drain();
+  CHECK(poll(&descriptor, 1, 0) == 0);
+#endif
   detail::Preedit edit;
   CHECK(edit.Replace(0, 0, "Å中🪐x"));
   CHECK(edit.Replace(1, 2, "文字") && edit.Text() == "Å文字x");
@@ -242,6 +327,7 @@ void TestGamepadSamples() {
 
 int main() {
   using namespace dune;
+  TestKeyboard();
   TestContacts();
   TestLinuxContacts();
   TestFileDrops();
@@ -255,6 +341,9 @@ int main() {
   static_assert(std::is_nothrow_move_constructible_v<Window>);
   CHECK(!PollEvent());
   CHECK(!WaitEvent());
+  WakeEventLoop();
+  CHECK(WaitEventFor(Seconds{ 1 }).status == WaitStatus::Closed);
+  CHECK(WaitEventUntil(Clock::time_point::max()).status == WaitStatus::Closed);
 
   for (const auto &config : { WindowConfig{ .opacity = -.1f }, WindowConfig{ .opacity = 1.1f },
                               WindowConfig{ .opacity = std::numeric_limits<float>::quiet_NaN() },

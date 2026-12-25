@@ -210,7 +210,6 @@ struct Paragraph final : TextEngine {
   FontMap fonts;
   Object<PangoLayout> layout;
   Color color;
-  std::vector<int> bytes;
   std::vector<float> baselines;
   std::vector<PangoFont *> faces; // Borrowed from immutable layout runs.
 
@@ -218,21 +217,13 @@ struct Paragraph final : TextEngine {
       : TextEngine(bounds, metrics), fonts(std::move(map)), layout(std::move(text)), color(color) {}
 
   std::size_t Index(int offset) const {
-    return static_cast<std::size_t>(std::lower_bound(bytes.begin(), bytes.end(), offset) - bytes.begin());
+    const auto &bytes = Indices().bytes;
+    const auto it = std::lower_bound(bytes.begin(), bytes.end(), static_cast<unsigned>(offset));
+    return std::min(static_cast<std::size_t>(it - bytes.begin()), bytes.size() - 1);
   }
 
   bool Collect(std::string_view text) {
-    // Both halves of a supplementary scalar refer to its leading UTF-8 byte.
-    for (std::size_t i = 0; i < text.size(); ++i) {
-      const auto c = static_cast<unsigned char>(text[i]);
-      if ((c & 0xc0) != 0x80) {
-        bytes.push_back(static_cast<int>(i));
-        if (c >= 0xf0) {
-          bytes.push_back(static_cast<int>(i));
-        }
-      }
-    }
-    bytes.push_back(static_cast<int>(text.size()));
+    indices.emplace(text);
     Owned<PangoLayoutIter, pango_layout_iter_free> cursor{ pango_layout_get_iter(layout.get()) };
     PangoLayoutLine *previous = nullptr;
     do {
@@ -265,6 +256,10 @@ struct Paragraph final : TextEngine {
           PangoRectangle ink{};
           pango_font_get_glyph_extents(font, info.glyph, &ink, nullptr);
           const auto offset = run->item->offset + run->glyphs->log_clusters[i];
+          if (static_cast<std::size_t>(offset) >= text.size()) {
+            x += Pixels(g.width);
+            continue; // Private terminal line marker.
+          }
           glyphs.push_back({ info.glyph,
                              face,
                              Index(offset),
@@ -283,6 +278,36 @@ struct Paragraph final : TextEngine {
     return baselines.size();
   }
 
+  void CollectGeometry(TextGeometry &map) const override {
+    const auto *text = pango_layout_get_text(layout.get());
+    Owned<PangoLayoutIter, pango_layout_iter_free> cursor{ pango_layout_get_iter(layout.get()) };
+    do {
+      PangoRectangle box{};
+      auto *line = pango_layout_iter_get_line_readonly(cursor.get());
+      pango_layout_iter_get_line_extents(cursor.get(), nullptr, &box);
+      const auto baseline = Pixels(pango_layout_iter_get_baseline(cursor.get())) + bounds.top;
+      map.Line(static_cast<unsigned>(line->start_index), Pixels(box.x), Pixels(box.y) + bounds.top,
+               Pixels(box.height), baseline);
+    } while (pango_layout_iter_next_line(cursor.get()));
+
+    cursor.reset(pango_layout_get_iter(layout.get()));
+    do {
+      const auto *run = pango_layout_iter_get_run_readonly(cursor.get());
+      const int i = pango_layout_iter_get_index(cursor.get());
+      if (!run || i < 0 || static_cast<std::size_t>(i) >= source.size()) {
+        continue;
+      }
+      PangoRectangle box{};
+      pango_layout_iter_get_char_extents(cursor.get(), &box);
+      const auto left = Pixels(box.x);
+      const auto right = left + Pixels(box.width);
+      const bool rtl = (run->item->analysis.level & 1) != 0;
+      const auto end = g_utf8_next_char(text + i) - text;
+      map.Edge(static_cast<unsigned>(i), false, rtl ? right : left);
+      map.Edge(static_cast<std::size_t>(end), true, rtl ? left : right);
+    } while (pango_layout_iter_next_char(cursor.get()));
+  }
+
   std::optional<std::size_t> HitTest(Vector2f point) const override {
     int index{}, trailing{};
     pango_layout_xy_to_index(layout.get(), Units(point.x), Units(point.y), &index, &trailing);
@@ -292,16 +317,17 @@ struct Paragraph final : TextEngine {
   }
 
   std::optional<Vector2f> CharacterPosition(std::size_t index) const override {
+    const auto &bytes = Indices().bytes;
     if (index >= bytes.size()) {
       return {};
     }
     int line{};
-    pango_layout_index_to_line_x(layout.get(), bytes[index], false, &line, nullptr);
+    pango_layout_index_to_line_x(layout.get(), static_cast<int>(bytes[index]), false, &line, nullptr);
     if (line < 0 || static_cast<std::size_t>(line) >= baselines.size()) {
       return {};
     }
     PangoRectangle strong{};
-    pango_layout_get_caret_pos(layout.get(), bytes[index], &strong, nullptr);
+    pango_layout_get_caret_pos(layout.get(), static_cast<int>(bytes[index]), &strong, nullptr);
     return Vector2f{ Pixels(strong.x), baselines[line] };
   }
 
@@ -386,7 +412,13 @@ std::expected<std::shared_ptr<TextEngine>, Error> ShapeText(std::string_view tex
   const auto metrics = Metrics(font, style.pixelSize);
   Object<PangoLayout> layout{ pango_layout_new(context.get()) };
   pango_layout_set_font_description(layout.get(), fonts.description.get());
-  pango_layout_set_text(layout.get(), text.data(), static_cast<int>(text.size()));
+  // Pango normally omits the empty line after a terminal line separator.
+  if (text.ends_with("\u2028")) {
+    const auto marked = std::string(text) + "\u200b";
+    pango_layout_set_text(layout.get(), marked.data(), static_cast<int>(marked.size()));
+  } else {
+    pango_layout_set_text(layout.get(), text.empty() ? "" : text.data(), static_cast<int>(text.size()));
+  }
   pango_layout_set_spacing(layout.get(), Units(style.lineSpacing));
   if (style.width) {
     pango_layout_set_width(layout.get(), static_cast<int>(style.width) * PANGO_SCALE);

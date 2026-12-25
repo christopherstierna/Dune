@@ -4,13 +4,19 @@
 
 #include <Dune/Window.hpp>
 
+// Exercise the responder's confined event path without claiming the desktop pointer.
+@protocol TestPointerView <NSTextInputClient>
+@property(nonatomic) BOOL confined;
+@property(nonatomic) NSPoint confinedPosition;
+@end
+
 int main() {
   @autoreleasepool {
     dune::Window window{ dune::WindowConfig{
         .title = "Synthetic events", .size = { 400, 300 }, .visible = false, .opacity = .5f } };
     const auto handle = std::get<dune::AppKitHandle>(window.Handle());
     auto native = (__bridge NSWindow *)handle.window;
-    auto view = (__bridge NSView<NSTextInputClient> *)handle.view;
+    auto view = (__bridge NSView<TestPointerView> *)handle.view;
     CHECK(native && view && view.window == native);
     CHECK(native.alphaValue == .5);
     CHECK(window.SetOpacity(1.f) && native.alphaValue == 1);
@@ -89,5 +95,127 @@ int main() {
       }
     }
     CHECK(step == 6);
+    CHECK(!native.keyWindow && !native.visible);
+    view.confinedPosition = NSMakePoint(10, 50);
+    view.confined = YES;
+    const auto motion = [&](NSPoint point, dune::Point2f position, dune::Vector2f delta) {
+      auto event = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                      location:NSMakePoint(point.x, 300 - point.y)
+                                 modifierFlags:0
+                                     timestamp:0
+                                  windowNumber:native.windowNumber
+                                       context:nil
+                                   eventNumber:0
+                                    clickCount:0
+                                      pressure:0];
+      CHECK(event);
+      [view mouseMoved:event];
+      auto next = dune::PollEvent();
+      auto move = next.GetIf<dune::EventMouseMoved>();
+      CHECK(move && move->position == position && move->delta == delta);
+    };
+    motion(NSMakePoint(12.5, 47), { 12.5f, 47 }, { 2.5f, -3 });
+    motion(NSMakePoint(-10, 47), { 0, 47 }, { -12.5f, 0 });
+    motion(NSMakePoint(-28, 47), { 0, 47 }, {});
+    motion(NSMakePoint(1, 47), { 1, 47 }, { 1, 0 });
+    view.confined = NO;
+    CHECK(window.Capabilities().textInputRect && window.SetTextInputRect({ 11, 22, 2, 20 }));
+    const auto expected = [native convertRectToScreen:[view convertRect:NSMakeRect(11, 22, 2, 20)
+                                                                 toView:nil]];
+    CHECK(NSEqualRects([view firstRectForCharacterRange:NSMakeRange(0, 0) actualRange:nullptr], expected));
+    CHECK(window.SetHitTest([](dune::Point2f point) {
+      return point.x < 20 ? dune::HitTest::ResizeLeft : dune::HitTest::Client;
+    }));
+    const auto gesture = [&](NSPoint start, NSPoint end) {
+      auto send = [&](NSEventType type, NSPoint point) {
+        auto event = [NSEvent mouseEventWithType:type
+                                        location:point
+                                   modifierFlags:0
+                                       timestamp:0
+                                    windowNumber:native.windowNumber
+                                         context:nil
+                                     eventNumber:1
+                                      clickCount:1
+                                        pressure:1];
+        CHECK(event);
+        [native sendEvent:event];
+      };
+      send(NSEventTypeLeftMouseDown, start);
+      CHECK(!window.Input().Pressed(dune::MouseButton::Left));
+      send(NSEventTypeLeftMouseDragged, end);
+      send(NSEventTypeLeftMouseUp, end);
+    };
+    gesture(NSMakePoint(10, 250), NSMakePoint(40, 250));
+    CHECK(window.Size() == dune::Size2u{ 370, 300 });
+    CHECK(window.SetDecorated(false));
+    CHECK(window.SetHitTest([](dune::Point2f p) {
+      return p.x > 360 && p.y > 290 ? dune::HitTest::ResizeBottomRight : dune::HitTest::Client;
+    }));
+    gesture(NSMakePoint(366, 4), NSMakePoint(336, 44));
+    CHECK(window.Size() == dune::Size2u{ 340, 260 });
+    CHECK(window.SetDecorated(true));
+    CHECK(window.SetHitTest({}));
+    CHECK(window.SetSize({ 400, 300 }));
+    while (dune::PollEvent()) {
+    }
+
+    // Synthetic transitions in this hidden view leave the system clipboard
+    // and keyboard untouched. The same position can produce different keys.
+    const auto transition = [&](NSEventType type, unsigned short code, NSString *symbol,
+                                NSEventModifierFlags modifiers) {
+      return [NSEvent keyEventWithType:type
+                              location:NSZeroPoint
+                         modifierFlags:modifiers
+                             timestamp:0
+                          windowNumber:native.windowNumber
+                               context:nil
+                            characters:symbol
+           charactersIgnoringModifiers:symbol
+                             isARepeat:NO
+                               keyCode:code];
+    };
+    [view keyDown:transition(NSEventTypeKeyDown, 13, @"z", 0)];
+    CHECK(window.Input().Pressed(dune::Key::Z) && window.Input().Pressed(dune::PhysicalKey::W));
+    [view keyUp:transition(NSEventTypeKeyUp, 13, @"w", 0)];
+    CHECK(!window.Input().Pressed(dune::Key::Z) && !window.Input().Pressed(dune::PhysicalKey::W));
+    [view keyDown:transition(NSEventTypeKeyDown, 8, @"c", NSEventModifierFlagCommand)];
+    [view keyUp:transition(NSEventTypeKeyUp, 8, @"c", NSEventModifierFlagCommand)];
+    const auto copy = dune::Shortcut{ dune::Key::C, dune::Modifier::Primary };
+    int shortcuts{};
+    while (auto event = dune::PollEvent()) {
+      if (auto key = event.GetIf<dune::EventKey>(); key && copy.Matches(*key)) {
+        CHECK(key->scanCode == 8 && key->keyCode == 'c' && key->physical == dune::PhysicalKey::C);
+        ++shortcuts;
+      }
+    }
+    CHECK(shortcuts == 1);
+    auto minimized = [NSNotification notificationWithName:NSWindowDidMiniaturizeNotification object:native];
+    auto restored = [NSNotification notificationWithName:NSWindowDidDeminiaturizeNotification object:native];
+    [native.delegate windowDidMiniaturize:minimized];
+    [native.delegate windowDidMiniaturize:minimized];
+    [native.delegate windowDidDeminiaturize:restored];
+    [native.delegate windowDidExpose:[NSNotification notificationWithName:NSWindowDidExposeNotification
+                                                                   object:native]];
+    CHECK(dune::PollEvent().IsType<dune::EventWindowMinimized>());
+    CHECK(dune::PollEvent().IsType<dune::EventWindowRestored>());
+    CHECK(dune::PollEvent().IsType<dune::EventWindowExposed>());
+
+    // A hidden window cannot be the key window. Inject Escape directly into
+    // its local responder while the timed loop is inside AppKit dispatch.
+    auto escape = transition(NSEventTypeKeyDown, 53, @"\033", 0);
+    [NSTimer scheduledTimerWithTimeInterval:0.01
+                                    repeats:NO
+                                      block:^(NSTimer *) {
+                                        [view keyDown:escape];
+                                      }];
+    const auto deadline = dune::Clock::now() + std::chrono::seconds{ 1 };
+    for (;;) {
+      const auto [status, event] = dune::WaitEventUntil(deadline);
+      CHECK(status == dune::WaitStatus::Event);
+      if (auto key = event.GetIf<dune::EventKey>()) {
+        CHECK(key->key == dune::Key::Escape && key->physical == dune::PhysicalKey::Escape && key->pressed);
+        break;
+      }
+    }
   }
 }

@@ -27,6 +27,17 @@ public:
   const WindowId id;
   InputState input;
   void Emit(Event::Payload payload);
+  bool minimized{};
+  void UpdateMinimized(bool value) {
+    if (value != minimized) {
+      minimized = value;
+      if (value) {
+        Emit(EventWindowMinimized{});
+      } else {
+        Emit(EventWindowRestored{});
+      }
+    }
+  }
   // Some native keyboards update the modifier mask independently of key events.
   static void UpdateModifiers(InputState &state, Flags<Modifier> modifiers) noexcept {
     state.modifiers = modifiers;
@@ -34,6 +45,42 @@ public:
 
   virtual NativeHandle Handle() const = 0;
   virtual WindowCapabilities Capabilities() const = 0;
+  virtual WindowState ObserveState() const = 0;
+  virtual std::expected<Recti, Error> FrameBounds() const {
+    return Unsupported("Desktop positioning");
+  }
+  // An asynchronous window manager may still report the old client size.
+  virtual std::expected<Recti, Error> FrameBoundsAfterResize(Size2u) const {
+    return FrameBounds();
+  }
+  virtual Status SetAspect(std::optional<Size2u>) {
+    return Unsupported("Aspect ratio constraints");
+  }
+  std::function<HitTest(Point2f)> hitTest;
+  bool allowResize = true;
+  mutable bool classifying = false;
+  HitTest Classify(Point2f point) const noexcept {
+    if (hitTest && !classifying) {
+      classifying = true;
+      HitTest result = HitTest::Client;
+      try {
+        result = hitTest(point);
+      } catch (...) {
+        // Never unwind across an AppKit, Win32 or Wayland callback boundary.
+      }
+      classifying = false;
+      if (result == HitTest::Drag ||
+          (allowResize && result >= HitTest::ResizeTopLeft && result <= HitTest::ResizeLeft)) {
+        return result;
+      }
+    }
+    return HitTest::Client;
+  }
+  virtual Status SetTextInputRect(Rectf) {
+    return Unsupported("Input method candidate positioning");
+  }
+  WindowPeer *parent{};
+  Status Attach(WindowPeer *next);
   virtual Size2u Size() const = 0;
   virtual Size2u FramebufferSize() const {
     return Size();
@@ -89,6 +136,12 @@ public:
   virtual Status Request(WindowAction) = 0;
 
 protected:
+  // Detach before native destruction, especially before Win32 destroys owned HWNDs.
+  void DetachFamily() noexcept;
+  virtual bool ChangeParent(WindowPeer *) noexcept {
+    return false;
+  }
+  std::vector<WindowPeer *> children;
   // All native peers are confined to the same application thread.
   inline static WindowPeer *exclusiveOwner{};
   static auto ModeConflict() {
@@ -102,7 +155,12 @@ protected:
 };
 
 std::unique_ptr<WindowPeer> CreatePeer(const WindowConfig &config);
-void Pump(bool block);
+void Pump(bool block, Clock::time_point deadline);
+// The wake object has process lifetime, independent of the last window.
+void PrepareWake();
+void SignalWake() noexcept;
+// Cap a native timeout in milliseconds (-1 means infinite).
+int WaitMilliseconds(Clock::time_point deadline, int timeout);
 void EmitGlobal(Event::Payload payload);
 bool Pending();
 bool HasWindows();

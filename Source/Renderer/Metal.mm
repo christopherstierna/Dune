@@ -423,6 +423,7 @@ class Metal final : public Gpu {
 public:
   explicit Metal(void *view);
   ~Metal() override;
+  RendererDeviceInfo DeviceInfo() const override;
   std::shared_ptr<GpuTexture> Upload(const Image &image) override;
   Status Update(GpuTexture &texture, const Image &image, Vector2u offset) override;
   std::expected<Image, Error> Read(const GpuTexture &texture) override;
@@ -490,6 +491,18 @@ struct Metal::State {
     return !failed->load() && last.status != MTLCommandBufferStatusError;
   }
 };
+
+RendererDeviceInfo Metal::DeviceInfo() const {
+  @autoreleasepool {
+    RendererDeviceInfo info;
+    if (const char *name = state->device.name.UTF8String; name && *name) {
+      info.name = name;
+    }
+    // Construction requires the Apple GPU family. Metal exposes no separate driver version.
+    info.vendor = "Apple";
+    return info;
+  }
+}
 
 Metal::Metal(void *view) : state(std::make_unique<State>()) {
   @autoreleasepool {

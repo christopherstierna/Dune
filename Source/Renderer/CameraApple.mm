@@ -4,35 +4,50 @@
 #include <future>
 #include <type_traits>
 
-// Retain at most one native buffer. Never convert on the capture queue and
-// never let a queued callback refer to the public Camera object.
+namespace {
+struct ReleasePixelBuffer {
+  void operator()(CVPixelBufferRef pixels) const noexcept {
+    CVPixelBufferRelease(pixels);
+  }
+};
+
+struct AppleFrame {
+  std::unique_ptr<std::remove_pointer_t<CVPixelBufferRef>, ReleasePixelBuffer> pixels;
+  CMTime timestamp;
+};
+} // namespace
+
+// Keep native buffers in a bounded queue. Never convert on the capture queue
+// and never let a queued callback refer to the public Camera object.
 @interface DuneCameraReceiver : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate> {
-  CVPixelBufferRef latest;
+@public
+  dune::detail::CameraQueue<AppleFrame> frames;
 }
-- (CVPixelBufferRef)takeFrame CF_RETURNS_RETAINED;
 @end
 
 @implementation DuneCameraReceiver
 - (void)captureOutput:(AVCaptureOutput *)output
     didOutputSampleBuffer:(CMSampleBufferRef)sample
            fromConnection:(AVCaptureConnection *)connection {
+  const auto arrival = dune::Clock::now();
   CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
-  if (pixels) {
-    @synchronized(self) {
-      CVPixelBufferRelease(latest);
-      latest = CVPixelBufferRetain(pixels);
-    }
-  }
-}
-
-- (CVPixelBufferRef)takeFrame {
   @synchronized(self) {
-    return std::exchange(latest, nullptr);
+    if (!pixels) {
+      frames.Skip();
+      return;
+    }
+    AppleFrame frame;
+    frame.pixels.reset(CVPixelBufferRetain(pixels));
+    frame.timestamp = CMSampleBufferGetPresentationTimeStamp(sample);
+    frames.Push(std::move(frame), { arrival });
   }
 }
-
-- (void)dealloc {
-  CVPixelBufferRelease(latest);
+- (void)captureOutput:(AVCaptureOutput *)output
+    didDropSampleBuffer:(CMSampleBufferRef)sample
+         fromConnection:(AVCaptureConnection *)connection {
+  @synchronized(self) {
+    frames.Skip();
+  }
 }
 @end
 
@@ -66,6 +81,119 @@ std::string Text(NSString *value) {
 
 CameraDeviceInfo Describe(AVCaptureDevice *device) {
   return { Text(device.uniqueID), Text(device.localizedName) };
+}
+
+AVCaptureDevice *FindCamera(std::string_view id) {
+  if (id.empty()) {
+    return [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+  }
+  for (AVCaptureDevice *candidate in VideoInputs()) {
+    if (id == Text(candidate.uniqueID)) {
+      return candidate;
+    }
+  }
+  return nil;
+}
+
+CameraMode DescribeFormat(AVCaptureDeviceFormat *format) {
+  const auto size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
+  const auto type = CMFormatDescriptionGetMediaSubType(format.formatDescription);
+  auto encoding = CameraPixelFormat::Other;
+  switch (type) {
+  case kCVPixelFormatType_32BGRA:
+    encoding = CameraPixelFormat::Bgra;
+    break;
+  case kCVPixelFormatType_422YpCbCr8:
+    encoding = CameraPixelFormat::Uyvy;
+    break;
+  case kCVPixelFormatType_422YpCbCr8_yuvs:
+    encoding = CameraPixelFormat::Yuyv;
+    break;
+  case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
+  case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
+    encoding = CameraPixelFormat::Nv12;
+    break;
+  case kCMVideoCodecType_JPEG:
+    encoding = CameraPixelFormat::Mjpeg;
+    break;
+  }
+  return { { static_cast<unsigned>(size.width), static_cast<unsigned>(size.height) }, 0., encoding };
+}
+
+struct NativeMode {
+  AVCaptureDeviceFormat *format;
+  AVFrameRateRange *range;
+};
+
+std::expected<std::vector<CameraMode>, Error> Modes(AVCaptureDevice *device,
+                                                    std::vector<NativeMode> *native = nullptr) {
+  std::vector<CameraMode> result;
+  for (AVCaptureDeviceFormat *format in device.formats) {
+    if (![format.mediaType isEqual:AVMediaTypeVideo]) {
+      continue;
+    }
+    auto mode = DescribeFormat(format);
+    if (!detail::CameraSizeFits(mode.size.x, mode.size.y)) {
+      continue;
+    }
+    for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges) {
+      if (!(range.minFrameRate > 0 && range.maxFrameRate >= range.minFrameRate &&
+            range.maxFrameRate <= 1000)) {
+        continue;
+      }
+      if (result.size() == 4096) {
+        return std::unexpected(Error{ ErrorCode::LimitExceeded, "Too many camera modes" });
+      }
+      mode.frameRate = range.maxFrameRate;
+      mode.minimumFrameRate = range.minFrameRate == range.maxFrameRate ? 0. : range.minFrameRate;
+      result.push_back(mode);
+      if (native) {
+        native->push_back({ format, range });
+      }
+    }
+  }
+  return result;
+}
+
+std::expected<void, Error> Configure(AVCaptureSession *session, AVCaptureDevice *device,
+                                     const CameraConfig &config) {
+  if (!detail::HasCameraPreference(config)) {
+    return {};
+  }
+  std::vector<NativeMode> native;
+  auto modes = Modes(device, &native);
+  if (!modes) {
+    return std::unexpected(modes.error());
+  }
+  auto choice = detail::ChooseCameraMode(config, *modes);
+  if (!choice) {
+    return std::unexpected(choice.error());
+  }
+  const auto &selected = native[choice->index];
+  const auto rate = choice->selected.frameRate;
+  AVFrameRateRange *range = selected.range;
+  const auto duration = rate == range.maxFrameRate   ? range.minFrameDuration
+                        : rate == range.minFrameRate ? range.maxFrameDuration
+                                                     : CMTimeMakeWithSeconds(1. / rate, 1000000000);
+  [session beginConfiguration];
+  NSError *error = nil;
+  if (![device lockForConfiguration:&error]) {
+    [session commitConfiguration];
+    return std::unexpected(Error{ ErrorCode::Platform, Text(error.localizedDescription) });
+  }
+  @try {
+    device.activeFormat = selected.format;
+    if (config.frameRate) {
+      device.activeVideoMinFrameDuration = duration;
+      device.activeVideoMaxFrameDuration = duration;
+    }
+  } @catch (NSException *exception) {
+    return std::unexpected(Error{ ErrorCode::Unsupported, Text(exception.reason) });
+  } @finally {
+    [device unlockForConfiguration];
+    [session commitConfiguration];
+  }
+  return {};
 }
 
 std::expected<void, Error> Authorize() {
@@ -144,19 +272,106 @@ struct AppleCamera final : detail::CameraStream {
     }
   }
 
+  std::uint64_t Dropped() const noexcept override {
+    @synchronized(receiver) {
+      return receiver->frames.dropped;
+    }
+  }
+
+  std::expected<CameraControlInfo, Error> Query(CameraControl control) const override {
+    @autoreleasepool {
+      if (!session.running || !device.connected) {
+        return std::unexpected(Error{ ErrorCode::DeviceLost, "Camera disconnected or stopped" });
+      }
+      bool enabled{};
+      switch (control) {
+      case CameraControl::AutoFocus:
+        if (![device isFocusModeSupported:AVCaptureFocusModeContinuousAutoFocus] ||
+            ![device isFocusModeSupported:AVCaptureFocusModeLocked]) {
+          return detail::UnsupportedControl();
+        }
+        enabled = device.focusMode != AVCaptureFocusModeLocked;
+        break;
+      case CameraControl::AutoExposure:
+        if (![device isExposureModeSupported:AVCaptureExposureModeContinuousAutoExposure] ||
+            ![device isExposureModeSupported:AVCaptureExposureModeLocked]) {
+          return detail::UnsupportedControl();
+        }
+        enabled = device.exposureMode != AVCaptureExposureModeLocked;
+        break;
+      case CameraControl::AutoWhiteBalance:
+        if (![device isWhiteBalanceModeSupported:AVCaptureWhiteBalanceModeContinuousAutoWhiteBalance] ||
+            ![device isWhiteBalanceModeSupported:AVCaptureWhiteBalanceModeLocked]) {
+          return detail::UnsupportedControl();
+        }
+        enabled = device.whiteBalanceMode != AVCaptureWhiteBalanceModeLocked;
+        break;
+      default:
+        return detail::UnsupportedControl();
+      }
+      return CameraControlInfo{ 0, 1, 1, enabled ? 1. : 0., "switch", true };
+    }
+  }
+
+  std::expected<void, Error> Write(CameraControl control, double value) override {
+    @autoreleasepool {
+      NSError *error = nil;
+      if (![device lockForConfiguration:&error]) {
+        return std::unexpected(Error{ device.connected ? ErrorCode::Platform : ErrorCode::DeviceLost,
+                                      Text(error.localizedDescription) });
+      }
+      @try {
+        switch (control) {
+        case CameraControl::AutoFocus:
+          device.focusMode = value ? AVCaptureFocusModeContinuousAutoFocus : AVCaptureFocusModeLocked;
+          break;
+        case CameraControl::AutoExposure:
+          device.exposureMode =
+              value ? AVCaptureExposureModeContinuousAutoExposure : AVCaptureExposureModeLocked;
+          break;
+        case CameraControl::AutoWhiteBalance:
+          device.whiteBalanceMode =
+              value ? AVCaptureWhiteBalanceModeContinuousAutoWhiteBalance : AVCaptureWhiteBalanceModeLocked;
+          break;
+        default:
+          return detail::UnsupportedControl();
+        }
+      } @catch (NSException *exception) {
+        return std::unexpected(
+            Error{ device.connected ? ErrorCode::Platform : ErrorCode::DeviceLost, Text(exception.reason) });
+      } @finally {
+        [device unlockForConfiguration];
+      }
+      return {};
+    }
+  }
+
   detail::CameraResult Poll() override {
     @autoreleasepool {
       if (!session.running || !device.connected) {
         return std::unexpected(Error{ ErrorCode::DeviceLost, "Camera disconnected or stopped" });
       }
-
-      std::unique_ptr<std::remove_pointer_t<CVPixelBufferRef>, decltype(&CVPixelBufferRelease)> pixels{
-        [receiver takeFrame], CVPixelBufferRelease
-      };
-      if (!pixels) {
+      detail::CameraQueue<AppleFrame>::Entry next;
+      @synchronized(receiver) {
+        next = receiver->frames.Pop();
+      }
+      if (!next.frame.pixels) {
         return std::nullopt;
       }
-      return Convert(pixels.get());
+      stamp = next.stamp;
+      if (@available(macOS 12.3, *)) {
+        // Compare timestamps in the session's own timebase. Keep callback arrival
+        // as a labelled fallback when the native clock has gone away or reset.
+        if (auto clock = session.synchronizationClock) {
+          const auto now = Clock::now();
+          const auto age = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), next.frame.timestamp));
+          if (age >= 0. && age <= 60.) {
+            stamp.time = now - std::chrono::duration_cast<Clock::duration>(Seconds{ age });
+            stamp.estimated = false;
+          }
+        }
+      }
+      return Convert(next.frame.pixels.get());
     }
   }
 };
@@ -175,19 +390,20 @@ std::expected<std::vector<CameraDeviceInfo>, Error> CameraDevices() {
   }
 }
 
-std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(std::string_view id) {
+std::expected<std::vector<CameraMode>, Error> detail::ProbeCamera(std::string_view id) {
   @autoreleasepool {
-    AVCaptureDevice *device = nil;
-    if (id.empty()) {
-      device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    } else {
-      for (AVCaptureDevice *candidate in VideoInputs()) {
-        if (id == Text(candidate.uniqueID)) {
-          device = candidate;
-          break;
-        }
-      }
+    auto device = FindCamera(id);
+    if (!device) {
+      return std::unexpected(Error{ ErrorCode::DeviceLost, "Requested camera was not found" });
     }
+    return Modes(device);
+  }
+}
+
+std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(std::string_view id,
+                                                                               const CameraConfig &config) {
+  @autoreleasepool {
+    auto device = FindCamera(id);
     if (!device) {
       return std::unexpected(Error{ ErrorCode::DeviceLost, "Requested camera was not found" });
     }
@@ -196,6 +412,8 @@ std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(s
     }
 
     auto camera = std::make_unique<AppleCamera>();
+    camera->queueFrames = std::max(1u, config.queueFrames);
+    camera->receiver->frames.capacity = camera->queueFrames;
     camera->device = device;
     camera->info = Describe(device);
     NSError *error = nil;
@@ -209,6 +427,9 @@ std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(s
       return std::unexpected(Error{ ErrorCode::Unsupported, "Camera output unavailable" });
     }
     [camera->session addOutput:camera->output];
+    if (auto configured = Configure(camera->session, device, config); !configured) {
+      return std::unexpected(configured.error());
+    }
     if (![camera->output.availableVideoCVPixelFormatTypes containsObject:@(kCVPixelFormatType_32BGRA)]) {
       return std::unexpected(Error{ ErrorCode::Unsupported, "Camera does not offer BGRA frames" });
     }
@@ -220,6 +441,11 @@ std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(s
     [camera->session startRunning];
     if (!camera->session.running) {
       return std::unexpected(Error{ ErrorCode::Platform, "Could not start camera capture" });
+    }
+    camera->mode = DescribeFormat(device.activeFormat);
+    const auto duration = CMTimeGetSeconds(device.activeVideoMinFrameDuration);
+    if (std::isfinite(duration) && duration > 0.) {
+      camera->mode.frameRate = 1. / duration;
     }
     return camera;
   }

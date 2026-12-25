@@ -11,6 +11,8 @@
 #define _WIN32_WINNT 0x0A00
 #endif
 
+#include "CursorImage.hpp"
+#include "KeyMapping.hpp"
 #include "Peer.hpp"
 #include "Pixels.hpp"
 #include "Win32Contacts.hpp"
@@ -39,6 +41,79 @@
 namespace dune {
 namespace {
 constexpr wchar_t ClassName[] = L"Dune.Window.0.1";
+
+HANDLE WakeHandle() {
+  static const std::unique_ptr<void, decltype(&CloseHandle)> handle{
+    CreateEventW(nullptr, FALSE, FALSE, nullptr), CloseHandle
+  };
+  return handle.get();
+}
+
+Key LogicalKey(unsigned code, PhysicalKey physical) {
+  if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
+    return detail::CharacterKey(code);
+  }
+  if (code >= VK_F1 && code <= VK_F24) {
+    return static_cast<Key>(std::to_underlying(Key::F1) + code - VK_F1);
+  }
+  if (code >= VK_NUMPAD0 && code <= VK_NUMPAD9) {
+    return static_cast<Key>(std::to_underlying(Key::Keypad0) + code - VK_NUMPAD0);
+  }
+  switch (code) {
+  case VK_ESCAPE:
+    return Key::Escape;
+  case VK_RETURN:
+    return physical == PhysicalKey::KeypadEnter ? Key::KeypadEnter : Key::Enter;
+  case VK_SPACE:
+    return Key::Space;
+  case VK_TAB:
+    return Key::Tab;
+  case VK_BACK:
+    return Key::Backspace;
+  case VK_PAUSE:
+    return Key::Pause;
+  case VK_INSERT:
+    return Key::Insert;
+  case VK_DELETE:
+    return Key::Delete;
+  case VK_HOME:
+    return Key::Home;
+  case VK_END:
+    return Key::End;
+  case VK_PRIOR:
+    return Key::PageUp;
+  case VK_NEXT:
+    return Key::PageDown;
+  case VK_LEFT:
+    return Key::Left;
+  case VK_RIGHT:
+    return Key::Right;
+  case VK_UP:
+    return Key::Up;
+  case VK_DOWN:
+    return Key::Down;
+  case VK_CAPITAL:
+  case VK_NUMLOCK:
+  case VK_SCROLL:
+  case VK_SNAPSHOT:
+  case VK_CONTROL:
+  case VK_SHIFT:
+  case VK_MENU:
+  case VK_LWIN:
+  case VK_RWIN:
+  case VK_APPS:
+  case VK_DIVIDE:
+  case VK_MULTIPLY:
+  case VK_ADD:
+  case VK_SUBTRACT:
+  case VK_DECIMAL:
+    return static_cast<Key>(physical);
+  default:
+    // OEM punctuation changes with the active layout. MAPVK_VK_TO_CHAR
+    // leaves dead-key and IME state untouched.
+    return detail::CharacterKey(MapVirtualKeyW(code, MAPVK_VK_TO_CHAR));
+  }
+}
 
 std::wstring Wide(std::string_view text) {
   if (text.empty()) {
@@ -260,6 +335,7 @@ public:
   }
 
   ~WinPeer() override {
+    DetachFamily();
     Destroy();
   }
   NativeHandle Handle() const override {
@@ -285,7 +361,35 @@ public:
              .icon = true,
              .cursorConfinement = true,
              .decorations = true,
-             .exclusiveFullscreen = true };
+             .exclusiveFullscreen = true,
+             .placement = true,
+             .aspectRatio = (style & WS_THICKFRAME) != 0,
+             .parent = true,
+             .minimizedState = true,
+             .hitTest = true,
+             .textInputRect = true };
+  }
+  WindowState ObserveState() const override {
+    return { GetFocus() == handle, IsWindowVisible(handle) != FALSE, IsIconic(handle) != FALSE,
+             IsZoomed(handle) != FALSE };
+  }
+  std::expected<Recti, Error> FrameBounds() const override {
+    RECT frame{};
+    if (!GetWindowRect(handle, &frame)) {
+      return detail::PlatformError("GetWindowRect failed");
+    }
+    return Recti{ static_cast<int>(frame.left), static_cast<int>(frame.top),
+                  static_cast<int>(frame.right - frame.left), static_cast<int>(frame.bottom - frame.top) };
+  }
+  detail::Status SetAspect(std::optional<Size2u> ratio) override {
+    aspect = ratio;
+    return {};
+  }
+  bool ChangeParent(detail::WindowPeer *next) noexcept override {
+    const auto owner = next ? static_cast<WinPeer *>(next)->handle : nullptr;
+    SetLastError(0);
+    return SetWindowLongPtrW(handle, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner)) != 0 ||
+           GetLastError() == 0;
   }
   Size2u FramebufferSize() const override {
     RECT rect{};
@@ -536,13 +640,36 @@ public:
     return {};
   }
 
+  detail::Status SetTextInputRect(Rectf caret) override {
+    auto context = ImmGetContext(handle);
+    if (!context) {
+      return detail::Unsupported("Win32 input context");
+    }
+    const auto scale = ContentScale();
+    CANDIDATEFORM candidate{};
+    candidate.dwStyle = CFS_EXCLUDE;
+    candidate.rcArea = { static_cast<LONG>(std::floor(caret.x * scale)),
+                         static_cast<LONG>(std::floor(caret.y * scale)),
+                         static_cast<LONG>(std::ceil((caret.x + caret.width) * scale)),
+                         static_cast<LONG>(std::ceil((caret.y + caret.height) * scale)) };
+    candidate.ptCurrentPos = { candidate.rcArea.left, candidate.rcArea.bottom };
+    const auto positioned = ImmSetCandidateWindow(context, &candidate);
+    ImmReleaseContext(handle, context);
+    if (!positioned) {
+      return detail::PlatformError("ImmSetCandidateWindow failed");
+    }
+    textCaret = caret;
+    return {};
+  }
   detail::Status SetCursor(Cursor shape) override {
-    const auto next = shape == Cursor::Hidden
-                          ? nullptr
-                          : LoadCursorW(nullptr, shape == Cursor::Text        ? IDC_IBEAM
-                                                 : shape == Cursor::Hand      ? IDC_HAND
-                                                 : shape == Cursor::Crosshair ? IDC_CROSS
-                                                                              : IDC_ARROW);
+    if (shape == Cursor::Grab || shape == Cursor::Grabbing) {
+      return detail::InstallShape(*this, shape);
+    }
+    static const LPCWSTR names[]{ IDC_ARROW,    IDC_IBEAM,    IDC_HAND, IDC_CROSS,  nullptr,
+                                  IDC_SIZEALL,  nullptr,      nullptr,  IDC_SIZEWE, IDC_SIZENS,
+                                  IDC_SIZENWSE, IDC_SIZENESW, IDC_WAIT, IDC_NO,     IDC_HELP };
+    static_assert(std::size(names) == std::to_underlying(Cursor::Help) + 1);
+    auto next = shape == Cursor::Hidden ? nullptr : LoadCursorW(nullptr, names[std::to_underlying(shape)]);
     if (!next && shape != Cursor::Hidden) {
       return detail::PlatformError("LoadCursorW failed");
     }
@@ -614,7 +741,13 @@ public:
         CancelInteraction();
       }
       break;
+    case WM_PAINT:
+      Emit(EventWindowExposed{});
+      break;
     case WM_SIZE:
+      if (wParam == SIZE_MINIMIZED || wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED) {
+        UpdateMinimized(wParam == SIZE_MINIMIZED);
+      }
       if (wParam == SIZE_MINIMIZED) {
         LeaveExclusive();
         CancelInteraction();
@@ -646,6 +779,45 @@ public:
       }
       Emit(EventScaleChanged{ ContentScale() });
       return 0;
+    }
+    case WM_SIZING: {
+      if (!aspect || fullscreen) {
+        break;
+      }
+      RECT frame{};
+      RECT client{};
+      if (!GetWindowRect(handle, &frame) || !GetClientRect(handle, &client)) {
+        break;
+      }
+      const auto dx = frame.right - frame.left - client.right;
+      const auto dy = frame.bottom - frame.top - client.bottom;
+      auto &proposed = *reinterpret_cast<RECT *>(lParam);
+      const auto ratio = static_cast<double>(aspect->x) / aspect->y;
+      const auto scale = ContentScale();
+      const auto low = minSize.value_or(Size2u{ 1, 1 });
+      const auto high = maxSize.value_or(Size2u{ 32767, 32767 });
+      const auto minimum = std::max<double>(low.y, low.x / ratio) * scale;
+      const auto maximum = std::min<double>(high.y, high.x / ratio) * scale;
+      if (minimum > maximum) {
+        break;
+      }
+      const bool vertical = wParam == WMSZ_TOP || wParam == WMSZ_BOTTOM;
+      const double height = std::clamp(vertical ? double(proposed.bottom - proposed.top - dy)
+                                                : (proposed.right - proposed.left - dx) / ratio,
+                                       minimum, maximum);
+      const auto width = std::lround(height * ratio) + dx;
+      const auto outerHeight = std::lround(height) + dy;
+      if (wParam == WMSZ_LEFT || wParam == WMSZ_TOPLEFT || wParam == WMSZ_BOTTOMLEFT) {
+        proposed.left = proposed.right - width;
+      } else {
+        proposed.right = proposed.left + width;
+      }
+      if (wParam == WMSZ_TOP || wParam == WMSZ_TOPLEFT || wParam == WMSZ_TOPRIGHT) {
+        proposed.top = proposed.bottom - outerHeight;
+      } else {
+        proposed.bottom = proposed.top + outerHeight;
+      }
+      return TRUE;
     }
     case WM_GETMINMAXINFO: {
       auto info = reinterpret_cast<MINMAXINFO *>(lParam);
@@ -692,6 +864,27 @@ public:
       }
       Emit(EventFocus{ message == WM_SETFOCUS });
       break;
+    case WM_NCHITTEST: {
+      const auto native = DefWindowProcW(handle, message, wParam, lParam);
+      if (native != HTCLIENT || !hitTest || fullscreen || pointerMode != PointerMode::Free) {
+        return native;
+      }
+      POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+      if (!ScreenToClient(handle, &point)) {
+        return native;
+      }
+      const float scale = ContentScale();
+      const auto zone = Classify({ point.x / scale, point.y / scale });
+      if (zone == HitTest::Drag) {
+        return HTCAPTION;
+      }
+      if (IsZoomed(handle)) {
+        return native;
+      }
+      constexpr int regions[]{ HTCLIENT,      HTTOPLEFT, HTTOP,        HTTOPRIGHT, HTRIGHT,
+                               HTBOTTOMRIGHT, HTBOTTOM,  HTBOTTOMLEFT, HTLEFT };
+      return regions[std::to_underlying(zone)];
+    }
     case WM_SETCURSOR:
       if (LOWORD(lParam) == HTCLIENT) {
         ::SetCursor(cursor);
@@ -703,8 +896,11 @@ public:
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP: {
       const bool pressed = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-      Emit(EventKey{ static_cast<ScanCode>((lParam >> 16) & 0x1ff), static_cast<std::uint32_t>(wParam),
-                     Modifiers(), pressed, pressed && static_cast<bool>(lParam & (1L << 30)) });
+      const auto scan = static_cast<ScanCode>((lParam >> 16) & 0x1ff);
+      const auto code = static_cast<std::uint32_t>(wParam);
+      const auto physical = code == VK_PAUSE ? PhysicalKey::Pause : detail::WindowsPosition(scan);
+      Emit(EventKey{ scan, code, Modifiers(), pressed, pressed && static_cast<bool>(lParam & (1L << 30)),
+                     LogicalKey(code, physical), physical });
       break;
     }
     case WM_IME_SETCONTEXT:
@@ -712,8 +908,12 @@ public:
         ClearComposition();
       }
       break;
-    case WM_INPUTLANGCHANGE:
     case WM_IME_STARTCOMPOSITION:
+      if (textCaret) {
+        (void)SetTextInputRect(*textCaret);
+      }
+      [[fallthrough]];
+    case WM_INPUTLANGCHANGE:
     case WM_IME_ENDCOMPOSITION:
       ClearComposition();
       break;
@@ -1188,8 +1388,9 @@ private:
   std::unique_ptr<std::remove_pointer_t<HCURSOR>, decltype(&DestroyCursor)> customCursor{ nullptr,
                                                                                           DestroyCursor };
   HCURSOR cursor = LoadCursorW(nullptr, IDC_ARROW);
-  std::optional<Size2u> minSize, maxSize;
+  std::optional<Size2u> minSize, maxSize, aspect;
   WINDOWPLACEMENT placement{ sizeof(WINDOWPLACEMENT) };
+  std::optional<Rectf> textCaret;
   wchar_t highSurrogate{};
   bool composing{};
   bool fullscreen{};
@@ -1273,17 +1474,29 @@ std::unique_ptr<detail::WindowPeer> detail::CreatePeer(const WindowConfig &confi
   return std::make_unique<WinPeer>(config);
 }
 
-void detail::Pump(bool block) {
+void detail::PrepareWake() {
+  if (!WakeHandle()) {
+    throw std::runtime_error("Could not create the Win32 wake event");
+  }
+}
+
+void detail::SignalWake() noexcept {
+  SetEvent(WakeHandle());
+}
+
+void detail::Pump(bool block, Clock::time_point deadline) {
   CheckDispatch();
 #ifdef DUNE_WINDOW_GAMEPADS
-  const DWORD timeout = SampleGamepads() ? 8 : 250;
+  const int interval = SampleGamepads() ? 8 : 250;
 #else
-  constexpr DWORD timeout = INFINITE;
+  constexpr int interval = -1;
 #endif
   // A controller change may be the only input. WaitEvent will sample again
   // after this bounded wait. Always service native input even with a busy stick.
+  const auto timeout = static_cast<DWORD>(WaitMilliseconds(deadline, interval));
+  const HANDLE handle = WakeHandle();
   if (block && !Pending() &&
-      MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
+      MsgWaitForMultipleObjectsEx(1, &handle, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
     throw std::runtime_error("Win32 message wait failed");
   }
   MSG message{};

@@ -1,3 +1,10 @@
+#ifdef DUNE_AUDIO_MINIAUDIO
+#define MINIAUDIO_IMPLEMENTATION
+#endif
+
+#include "AudioEndpoints.hpp"
+#include "DeviceSelection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -6,14 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__APPLE__) && !defined(DUNE_AUDIO_MINIAUDIO)
-#include <AudioToolbox/AudioToolbox.h>
-#include <CoreAudio/CoreAudio.h>
-#elif defined(DUNE_AUDIO_MINIAUDIO)
-#define MINIAUDIO_IMPLEMENTATION
-#include <miniaudio.h>
-#endif
-
+#include <Dune/Audio/Input.hpp>
 #include <Dune/Audio/Output.hpp>
 
 namespace dune {
@@ -30,38 +30,12 @@ std::unexpected<Error> DeviceError() {
   return std::unexpected(Error{ ErrorCode::DeviceLost, "Audio output disconnected or stopped" });
 }
 
-struct Endpoint {
-  AudioDeviceInfo info;
-#if defined(__APPLE__) && !defined(DUNE_AUDIO_MINIAUDIO)
-  AudioDeviceID id{};
-#else
-  ma_device_id id{};
 #endif
-};
+} // namespace
 
-std::expected<Endpoint, Error> Select(std::expected<std::vector<Endpoint>, Error> endpoints,
-                                      const AudioOutputConfig &config) {
-  if (!endpoints) {
-    return std::unexpected(endpoints.error());
-  }
-
-  const Endpoint *match = nullptr;
-  for (const auto &current : *endpoints) {
-    if (config.device ? current.info.name == *config.device : current.info.isDefault) {
-      if (match) {
-        return std::unexpected(Error{ ErrorCode::InvalidArgument, "Ambiguous output device name" });
-      }
-      match = &current;
-    }
-  }
-  if (!match) {
-    return std::unexpected(Error{ ErrorCode::Platform, "Requested audio device is unavailable" });
-  }
-  return *match;
-}
-#endif
-
+namespace detail {
 #if defined(__APPLE__) && !defined(DUNE_AUDIO_MINIAUDIO)
+namespace {
 template <class T> bool Property(AudioObjectID object, AudioObjectPropertySelector key, T &value) {
   const AudioObjectPropertyAddress address{ key, kAudioObjectPropertyScopeGlobal,
                                             kAudioObjectPropertyElementMain };
@@ -70,14 +44,9 @@ template <class T> bool Property(AudioObjectID object, AudioObjectPropertySelect
          size == sizeof(T);
 }
 
-bool Alive(AudioDeviceID id) {
-  UInt32 alive{};
-  return Property(id, kAudioDevicePropertyDeviceIsAlive, alive) && alive;
-}
-
-std::string DeviceName(AudioDeviceID id) {
+std::string DeviceString(AudioDeviceID id, AudioObjectPropertySelector key) {
   CFStringRef name{};
-  if (!Property(id, kAudioObjectPropertyName, name) || !name) {
+  if (!Property(id, key, name) || !name) {
     return {};
   }
   const std::unique_ptr<std::remove_pointer_t<CFStringRef>, decltype(&CFRelease)> owner(name, CFRelease);
@@ -85,7 +54,6 @@ std::string DeviceName(AudioDeviceID id) {
   if (size <= 0 || size > 65536) {
     return {};
   }
-
   std::string result(static_cast<std::size_t>(size) + 1, '\0');
   if (!CFStringGetCString(name, result.data(), size + 1, kCFStringEncodingUTF8)) {
     return {};
@@ -94,67 +62,188 @@ std::string DeviceName(AudioDeviceID id) {
   return result;
 }
 
-std::expected<std::vector<Endpoint>, Error> Enumerate() {
+std::vector<AudioDeviceFormat> Formats(AudioDeviceID id, AudioObjectPropertyScope scope) {
+  const AudioObjectPropertyAddress configuration{ kAudioDevicePropertyStreamConfiguration, scope,
+                                                  kAudioObjectPropertyElementMain };
+  unsigned channels{};
+  UInt32 size{};
+  if (AudioObjectGetPropertyDataSize(id, &configuration, 0, nullptr, &size) == noErr &&
+      size >= sizeof(AudioBufferList) && size <= 65536) {
+    // AudioBufferList has a variable-length trailing array. Keep native alignment.
+    std::vector<std::uint64_t> storage((size + 7) / 8);
+    auto *buffers = reinterpret_cast<AudioBufferList *>(storage.data());
+    if (AudioObjectGetPropertyData(id, &configuration, 0, nullptr, &size, buffers) == noErr &&
+        size >= sizeof(AudioBufferList) &&
+        buffers->mNumberBuffers <= (size - offsetof(AudioBufferList, mBuffers)) / sizeof(::AudioBuffer)) {
+      for (UInt32 i = 0; i < buffers->mNumberBuffers; ++i) {
+        channels += buffers->mBuffers[i].mNumberChannels;
+      }
+    }
+  }
+
+  std::vector<AudioDeviceFormat> result;
+  const AudioObjectPropertyAddress rates{ kAudioDevicePropertyAvailableNominalSampleRates,
+                                          kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+  if (AudioObjectGetPropertyDataSize(id, &rates, 0, nullptr, &size) == noErr && size && size <= 65536 &&
+      size % sizeof(AudioValueRange) == 0) {
+    std::vector<AudioValueRange> ranges(size / sizeof(AudioValueRange));
+    if (AudioObjectGetPropertyData(id, &rates, 0, nullptr, &size, ranges.data()) == noErr) {
+      for (const auto range : std::span{ ranges }.first(size / sizeof(AudioValueRange))) {
+        if (range.mMinimum > 0 && range.mMinimum <= range.mMaximum && std::isfinite(range.mMaximum)) {
+          result.push_back({ range.mMinimum, range.mMaximum, channels });
+        }
+      }
+    }
+  }
+  if (result.empty() && channels) {
+    result.push_back({ 0, 0, channels });
+  }
+  return result;
+}
+} // namespace
+
+bool AudioDeviceAlive(AudioDeviceID id) {
+  UInt32 alive{};
+  return Property(id, kAudioDevicePropertyDeviceIsAlive, alive) && alive;
+}
+
+std::expected<std::vector<AudioEndpoint>, Error> EnumerateAudio(bool input) {
   constexpr auto system = kAudioObjectSystemObject;
   const AudioObjectPropertyAddress devices{ kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                             kAudioObjectPropertyElementMain };
   UInt32 size{};
   if (AudioObjectGetPropertyDataSize(system, &devices, 0, nullptr, &size) != noErr ||
-      size % sizeof(AudioDeviceID) != 0) {
+      size % sizeof(AudioDeviceID) != 0 || size > 65536) {
     return std::unexpected(Error{ ErrorCode::Platform, "Cannot query Core Audio devices" });
   }
-
   std::vector<AudioDeviceID> ids(size / sizeof(AudioDeviceID));
   if (size && AudioObjectGetPropertyData(system, &devices, 0, nullptr, &size, ids.data()) != noErr) {
     return std::unexpected(Error{ ErrorCode::Platform, "Core Audio device list changed" });
   }
   ids.resize(size / sizeof(AudioDeviceID));
   AudioDeviceID defaultDevice{};
-  Property(system, kAudioHardwarePropertyDefaultOutputDevice, defaultDevice);
-
-  const AudioObjectPropertyAddress streams{ kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput,
+  Property(system,
+           input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice,
+           defaultDevice);
+  const auto scope = input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput;
+  const AudioObjectPropertyAddress streams{ kAudioDevicePropertyStreams, scope,
                                             kAudioObjectPropertyElementMain };
-  std::vector<Endpoint> result;
+  std::vector<AudioEndpoint> result;
   for (const auto id : ids) {
-    if (AudioObjectGetPropertyDataSize(id, &streams, 0, nullptr, &size) != noErr || !size || !Alive(id)) {
+    if (AudioObjectGetPropertyDataSize(id, &streams, 0, nullptr, &size) != noErr || !size ||
+        !AudioDeviceAlive(id)) {
       continue;
     }
-    auto name = DeviceName(id);
-    if (!name.empty()) {
-      result.push_back({ { std::move(name), id == defaultDevice }, id });
+    auto name = DeviceString(id, kAudioObjectPropertyName);
+    auto uid = DeviceString(id, kAudioDevicePropertyDeviceUID);
+    if (!name.empty() && !uid.empty()) {
+      Float64 rate{};
+      if (!Property(id, kAudioDevicePropertyNominalSampleRate, rate) || !std::isfinite(rate) || rate < 0) {
+        rate = 0;
+      }
+      result.push_back(
+          { { std::move(name), id == defaultDevice, std::move(uid), Formats(id, scope), rate }, id });
     }
   }
   return result;
 }
 #elif defined(DUNE_AUDIO_MINIAUDIO)
-struct DeviceContext {
-  ma_context native{};
-  bool ready{ ma_context_init(nullptr, 0, nullptr, &native) == MA_SUCCESS };
+namespace {
+// Use only the active ID field. Native structures can contain padding or
+// stale bytes after string terminators, which must never reach public snapshots.
+template <class Char, std::size_t N> std::span<const std::byte> TextId(const Char (&value)[N]) {
+  const auto end = std::find(value, value + N, Char{});
+  return std::as_bytes(std::span{ value, end });
+}
 
-  ~DeviceContext() {
-    if (ready) {
-      ma_context_uninit(&native);
-    }
+std::string DeviceKey(ma_backend backend, const ma_device_id &id) {
+  std::string key = ma_get_backend_name(backend);
+  key.push_back('/');
+  constexpr char digits[] = "0123456789abcdef";
+  std::span<const std::byte> bytes;
+  switch (backend) {
+  case ma_backend_wasapi:
+    bytes = TextId(id.wasapi);
+    break;
+  case ma_backend_dsound:
+    bytes = std::as_bytes(std::span{ id.dsound });
+    break;
+  case ma_backend_winmm:
+    return key + std::to_string(id.winmm);
+  case ma_backend_coreaudio:
+    bytes = TextId(id.coreaudio);
+    break;
+  case ma_backend_pulseaudio:
+    bytes = TextId(id.pulse);
+    break;
+  case ma_backend_alsa:
+    bytes = TextId(id.alsa);
+    break;
+  case ma_backend_sndio:
+    bytes = TextId(id.sndio);
+    break;
+  case ma_backend_audio4:
+    bytes = TextId(id.audio4);
+    break;
+  case ma_backend_oss:
+    bytes = TextId(id.oss);
+    break;
+  case ma_backend_jack:
+  case ma_backend_null:
+    return key + "default";
+  default:
+    return {};
   }
-};
+  for (auto byte : bytes) {
+    const auto value = std::to_integer<unsigned>(byte);
+    key.push_back(digits[value >> 4]);
+    key.push_back(digits[value & 15]);
+  }
+  return key;
+}
+} // namespace
 
-std::expected<std::vector<Endpoint>, Error> Enumerate(DeviceContext &context) {
+std::expected<std::vector<AudioEndpoint>, Error> EnumerateAudio(DeviceContext &context, bool input,
+                                                                bool formats) {
+  if (!context.ready) {
+    return std::unexpected(Error{ ErrorCode::Platform, "Cannot initialize miniaudio" });
+  }
+  if (input && context.native.backend == ma_backend_null) {
+    return std::vector<AudioEndpoint>{};
+  }
   ma_device_info *devices{};
   ma_uint32 count{};
-  if (!context.ready ||
-      ma_context_get_devices(&context.native, &devices, &count, nullptr, nullptr) != MA_SUCCESS) {
+  const auto status = input ? ma_context_get_devices(&context.native, nullptr, nullptr, &devices, &count)
+                            : ma_context_get_devices(&context.native, &devices, &count, nullptr, nullptr);
+  if (status != MA_SUCCESS || count > 16384) {
     return std::unexpected(Error{ ErrorCode::Platform, "Cannot enumerate miniaudio devices" });
   }
-
-  std::vector<Endpoint> result;
+  std::vector<AudioEndpoint> result;
   for (ma_uint32 i = 0; i < count; ++i) {
     const auto &device = devices[i];
-    result.push_back({ { device.name, device.isDefault != 0 }, device.id });
+    auto key = DeviceKey(context.native.backend, device.id);
+    if (key.empty()) {
+      return std::unexpected(Error{ ErrorCode::Unsupported, "Unsupported audio endpoint identifier" });
+    }
+    result.push_back({ { device.name, device.isDefault != 0, std::move(key) }, device.id });
+  }
+  if (formats) {
+    for (auto &endpoint : result) {
+      ma_device_info info{};
+      const auto direction = input ? ma_device_type_capture : ma_device_type_playback;
+      if (ma_context_get_device_info(&context.native, direction, &endpoint.id, &info) == MA_SUCCESS) {
+        for (ma_uint32 i = 0; i < info.nativeDataFormatCount && i < std::size(info.nativeDataFormats); ++i) {
+          const auto &format = info.nativeDataFormats[i];
+          const auto rate = static_cast<double>(format.sampleRate);
+          endpoint.info.formats.push_back({ rate, rate, format.channels });
+        }
+      }
+    }
   }
   return result;
 }
 #endif
-} // namespace
+} // namespace detail
 
 AudioBackend GetAudioBackend() noexcept {
 #if defined(__APPLE__) && !defined(DUNE_AUDIO_MINIAUDIO)
@@ -244,26 +333,55 @@ std::size_t AudioFifo::ReadInterleaved(std::span<float> output) noexcept {
   return count;
 }
 
-std::expected<std::vector<AudioDeviceInfo>, Error> AudioDevices() {
+namespace {
+std::expected<std::vector<AudioDeviceInfo>, Error> ListAudioDevices(bool input) {
 #if defined(__APPLE__) || defined(DUNE_AUDIO_MINIAUDIO)
-#if defined(__APPLE__) && !defined(DUNE_AUDIO_MINIAUDIO)
-  auto endpoints = Enumerate();
+#if defined(DUNE_AUDIO_MINIAUDIO)
+  detail::DeviceContext context;
+  auto endpoints = detail::EnumerateAudio(context, input, true);
 #else
-  DeviceContext context;
-  auto endpoints = Enumerate(context);
+  auto endpoints = detail::EnumerateAudio(input);
 #endif
   if (!endpoints) {
     return std::unexpected(endpoints.error());
   }
-
   std::vector<AudioDeviceInfo> result;
   for (auto &endpoint : *endpoints) {
     result.push_back(std::move(endpoint.info));
   }
   return result;
 #else
-  return std::unexpected(Error{ ErrorCode::Unsupported, "No audio output backend configured" });
+  (void)input;
+  return std::unexpected(Error{ ErrorCode::Unsupported, "No audio device backend configured" });
 #endif
+}
+} // namespace
+
+std::expected<std::vector<AudioDeviceInfo>, Error> AudioDevices() {
+  return ListAudioDevices(false);
+}
+
+std::expected<std::vector<AudioDeviceInfo>, Error> AudioInputDevices() {
+  return ListAudioDevices(true);
+}
+
+std::expected<std::vector<AudioDeviceChange>, Error> AudioDeviceMonitor::Refresh() {
+  auto nextInputs = AudioInputDevices();
+  if (!nextInputs) {
+    return std::unexpected(nextInputs.error());
+  }
+  auto nextOutputs = AudioDevices();
+  if (!nextOutputs) {
+    return std::unexpected(nextOutputs.error());
+  }
+  std::vector<AudioDeviceChange> changes;
+  detail::NormalizeDevices(*nextInputs);
+  detail::NormalizeDevices(*nextOutputs);
+  detail::CompareDevices(inputs, *nextInputs, true, changes);
+  detail::CompareDevices(outputs, *nextOutputs, false, changes);
+  inputs.swap(*nextInputs);
+  outputs.swap(*nextOutputs);
+  return changes;
 }
 
 struct AudioOutput::Device {
@@ -320,7 +438,7 @@ struct AudioOutput::Device {
   }
 
   std::expected<void, Error> Start(const AudioOutputConfig &config) {
-    const auto endpoint = Select(Enumerate(), config);
+    const auto endpoint = detail::SelectEndpoint(detail::EnumerateAudio(false), config);
     if (!endpoint) {
       return std::unexpected(endpoint.error());
     }
@@ -375,7 +493,7 @@ struct AudioOutput::Device {
   std::expected<void, Error> Check() const {
     UInt32 running{};
     UInt32 size = sizeof(running);
-    if (failed.load(std::memory_order_relaxed) || !Alive(id) ||
+    if (failed.load(std::memory_order_relaxed) || !detail::AudioDeviceAlive(id) ||
         AudioUnitGetProperty(unit, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0, &running,
                              &size) != noErr ||
         !running) {
@@ -385,7 +503,7 @@ struct AudioOutput::Device {
   }
 
 #elif defined(DUNE_AUDIO_MINIAUDIO)
-  DeviceContext context;
+  detail::DeviceContext context;
   ma_device native{};
   bool initialized{};
 
@@ -414,7 +532,7 @@ struct AudioOutput::Device {
   }
 
   std::expected<void, Error> Start(const AudioOutputConfig &config) {
-    const auto endpoint = Select(Enumerate(context), config);
+    const auto endpoint = detail::SelectEndpoint(detail::EnumerateAudio(context, false, false), config);
     if (!endpoint) {
       return std::unexpected(endpoint.error());
     }
@@ -473,7 +591,7 @@ std::expected<AudioOutput, Error> AudioOutput::Open(const AudioOutputConfig &con
   const auto channels = config.channels;
   if (config.sampleRate < 8000 || config.sampleRate > 384000 ||
       (channels != 1 && channels != 2 && channels != 4 && channels != 6 && channels != 8) ||
-      !ValidCapacity(config.queueFrames)) {
+      !ValidCapacity(config.queueFrames) || !detail::ValidSelector(config)) {
     return std::unexpected(Error{ ErrorCode::InvalidArgument, "Invalid audio output configuration" });
   }
 
@@ -481,6 +599,7 @@ std::expected<AudioOutput, Error> AudioOutput::Open(const AudioOutputConfig &con
   if (auto result = device->Start(config); !result) {
     return std::unexpected(result.error());
   }
+  detail::PinEndpoint(device->config, device->info);
   return AudioOutput{ std::move(device) };
 }
 

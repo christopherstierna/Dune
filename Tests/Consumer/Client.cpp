@@ -5,12 +5,20 @@
 
 static_assert(dune::VersionMajor == 1);
 
-#if !defined(EXPECT_ALL) && (defined(DUNE_MATH) || defined(DUNE_AUDIO) || defined(DUNE_RENDERER))
+#if !defined(EXPECT_ALL) &&                                                                                  \
+    (defined(DUNE_MATH) || defined(DUNE_AUDIO) || defined(DUNE_RENDERER) || defined(DUNE_DATA_FORMATS))
 #error Unexpected optional usage requirement
 #endif
 int main() {
   dune::FrameTimer timer;
   timer.Tick();
+  dune::TextBuffer buffer;
+  dune::TextInput input;
+  dune::FixedStepAccumulator stepper{ dune::Seconds{ .01 } };
+  if (!input.Handle(buffer, { 1, dune::EventText{ "x" } }).value_or(false) || buffer.Text() != "x" ||
+      stepper.Advance(dune::Seconds{ .02 }).steps != 2) {
+    return 1;
+  }
 #ifdef EXPECT_ALL
   // Exercise shared-library exports without opening a device or a dialog.
   const auto camera = dune::Camera::Open(std::string_view{ "\0", 1 });
@@ -26,6 +34,15 @@ int main() {
   }
   dune::AudioMixer mixer;
   const dune::AudioBuffer pulse{ 24000, { { 1, -1 }, { 0, 0 } } };
+  const auto invalidInput = dune::AudioInput::Open({ .sampleRate = 0 });
+  const auto invalidWriter = dune::AudioWriter::Open({});
+  dune::CameraDeviceMonitor monitor;
+  const auto image = dune::Image{ { 2, 1 }, dune::Color::White }.Grayscale();
+  if (invalidInput || invalidInput.error().Code() != dune::ErrorCode::InvalidArgument || invalidWriter ||
+      !dune::SupportsAudioEncoding(dune::AudioFormat::Wave) || !monitor.Devices().empty() || !image ||
+      image->Histogram().alpha[255] != 2) {
+    return 1;
+  }
   auto &voice = mixer.CreateBus().AddSound(pulse.Resampled(mixer.SampleRate()));
   voice.SetResampling(dune::ResamplingMode::WindowedSinc);
   voice.Play();
@@ -36,6 +53,9 @@ int main() {
   }
   auto label = dune::LayoutText("ABBA");
   if (label) {
+    if (!label->CaretBounds({ 1 }) || label->Lines().empty() || label->ToUtf16(2) != 2) {
+      return 1;
+    }
     dune::GlyphAtlas page{ { 128, 64 } };
     auto run = page.Add(*label);
     if (!run || run->empty() || !label->Rasterize({ .outlineWidth = 1 })) {

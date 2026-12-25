@@ -1,6 +1,6 @@
 # Audio
 
-Configure with `-DDUNE_AUDIO=ON`, link `Dune::Audio` and include `<Dune/Audio.hpp>`. The module depends on Core. Windows and Linux builds [require miniaudio](../Guides/Build.md#automatic-backend-selection) for decoding and playback. macOS uses AudioToolbox and Core Audio. It can render to memory without a window or sound device. See [architecture](../Architecture/Overview.md) and [the public declarations](../../Include/Dune/Audio/).
+Configure with `-DDUNE_AUDIO=ON`, link `Dune::Audio` and include `<Dune/Audio.hpp>`. The module depends on Core. Windows and Linux builds [require miniaudio](../Guides/Build.md#automatic-backend-selection) for decoding, playback and capture. macOS uses AudioToolbox and Core Audio. It can render to memory without a window or sound device. See [architecture](../Architecture/Overview.md) and [the public declarations](../../Include/Dune/Audio/).
 
 ## Choose a data path
 
@@ -12,6 +12,9 @@ Configure with `-DDUNE_AUDIO=ON`, link `Dune::Audio` and include `<Dune/Audio.hp
 | Procedural audio | `AudioBuffer(rate, std::move(frames))` | Frames are validated once at construction. |
 | Offline rendering | `AudioMixer::Render(block)` | The caller owns the destination span. Render replaces each frame. |
 | Manually decoded input | `stream.Read(block)` followed by `mixer.MixInto(block.first(count))` | Prefilled input is added before master effects at the mixer's rate. |
+| [Microphone](#audio-input) | `AudioInput::Open(config)`, then `ReadInterleaved(samples)` | A move-only endpoint owns the capture queue. The caller supplies the destination. |
+| [Device changes](#device-discovery-and-hotplug) | `AudioDeviceMonitor::Refresh()` | A control thread polls snapshots and decides when to reopen. |
+| [Audio export](AudioWriter.md) | `SaveWav` or `AudioWriter` | Write a complete buffer or stream blocks and finalize outside the callback. |
 | Playback | `AudioOutput::Open(config)`, then `Write(block)` | The endpoint copies the accepted prefix and owns its queue and native device. |
 | External playback API | `AudioFifo` | One producer writes, one consumer reads. Stop both before destroying it. |
 
@@ -120,10 +123,10 @@ Distance is clamped between the reference radius r and maximum R. With distance 
 
 Query `GetAudioBackend()` without opening a device.
 
-| Build | File decoding | Playback | Verification |
+| Build | File decoding | Playback and capture | Verification |
 | --- | --- | --- | --- |
-| macOS | AudioToolbox, PCM WAVE, native FLAC, MP3 and Ogg Opus subject to installed codec support | Core Audio HAL output | WAVE, FLAC, MP3 and Ogg Opus file, memory, buffered stream and incremental reads passed on arm64. Queued playback of silence passed. |
-| Linux or Windows | miniaudio, WAVE, FLAC, MP3 | miniaudio playback | The same adapter passed the corpus and a silent output check on macOS. Windows and Linux native checks are pending. |
+| macOS | AudioToolbox, PCM WAVE, native FLAC, MP3 and Ogg Opus subject to installed codec support | Core Audio HAL output and input | WAVE, FLAC, MP3 and Ogg Opus file, memory, buffered stream and incremental reads passed on arm64. Queued playback of silence passed. |
+| Linux or Windows | miniaudio, WAVE, FLAC, MP3 | miniaudio playback and capture | The same adapter passed the corpus and a silent output check on macOS. Windows and Linux native checks are pending. |
 | Optional Xiph packages on any host | Ogg Vorbis with vorbisfile and Ogg Opus with opusfile | Independent of playback | Both passed the pulse corpus, per-channel checks and repeated seeks on arm64 macOS. |
 
 Import and stream opening return `std::expected`. Inspect `error().Code()` and `error().Message()` for I/O, invalid data, resource limits or unsupported formats. The importer accepts one through eight channels at integer 8–384 kHz subject to codec support. `AudioStream::Format()` reports the detected format. `FrameCount()` is the frame estimate at open or zero for unknown length. Opus decodes at 48 kHz. System Vorbis is deliberately excluded after a decoder lost initial samples. RF64 and arbitrary containers are unavailable. Compressed seek accuracy and end-of-stream padding depend on the decoder. A restricted process may lack access to system codecs even if PCM works.
@@ -157,13 +160,70 @@ The [importer](../../Source/Audio/Import.cpp) checks container bounds before cod
 
 Some decoders accept truncated WAVE files by shortening playback. Dune checks chunk lengths independently and limits decoder reads to the RIFF extent. For basic integer PCM and IEEE float WAVE it checks block alignment, whole frames and the frame budget up front, then checks the decoder's frame count and EOF. Other WAVE encodings depend on the backend. Sample and tag decoding stay with the codec. Dune checks finite PCM and cumulative frames on every read. After a read failure, discard the partially written block and reopen. Some compressed corruption can be indistinguishable from normal codec EOF.
 
+## Audio input
+
+Use [AudioInput](../../Include/Dune/Audio/Input.hpp) on one control thread. Opening starts capture and can prompt for permission. On macOS add `NSMicrophoneUsageDescription` to the application’s Info.plist and enable audio input if the application is sandboxed. Dune checks for a usage description before requesting access. Missing descriptions and permission timeouts return `InvalidState`. Denied or restricted access returns a `Platform` error.
+
+Use [Devices](../../Examples/Audio/Devices.cpp) to inspect the available inputs. The [recorder](../../Examples/Audio/Recorder.cpp) requires an explicit recording request. It captures five seconds of mono PCM and replaces the named WAVE file. Choose a new path and optionally supply the exact input ID from the inspector after the path.
+
+```sh
+cmake --preset audio
+cmake --build --preset audio --target DuneAudioDevices DuneAudioRecorder
+Build/Presets/audio/Examples/DuneAudioDevices
+Build/Presets/audio/Examples/DuneAudioRecorder --record Build/Take.wav
+```
+
+The following function reads one block from an already opened input. It can handle any supported channel count. Poll again when no block is available.
+
+```cpp
+#include <array>
+#include <iostream>
+
+#include <Dune/Audio.hpp>
+
+bool Inspect(dune::AudioInput &input) {
+  std::array<float, 512 * 8> samples;
+  auto block = input.ReadInterleaved(std::span{ samples }.first(512 * input.Channels()));
+  if (!block) {
+    std::cerr << block.error().Message() << '\n';
+    return false;
+  }
+  if (block->frames) {
+    const auto &stamp = block->stamp;
+    std::cout << stamp.sequence << "  " << block->frames << " frames  "
+              << (stamp.estimated ? "estimated" : "device time")
+              << (stamp.discontinuity ? "  new segment" : "") << '\n';
+  }
+  return true;
+}
+```
+
+* `AudioInput::Open()` requests the current default at 48 kHz, mono, with a 4,096-frame queue. To select a specific device use `dune::AudioInput::Open({ .sampleRate = 44100, .channels = 2, .deviceId = id })`. Rates are integral Hz in [8,000, 384,000]. Mono, stereo, quad, 5.1 and 7.1 use [standard channel order](#channel-layouts). Unsupported layouts can fail at open.
+* Core Audio uses the current hardware rate. Inspect `AudioDeviceInfo::sampleRate` first and request that rate. A mismatched request returns `Unsupported` and leaves the system setting unchanged. When the hardware has more inputs than requested, the first N are selected. Check the physical routing of multichannel interfaces. Miniaudio can convert the hardware format to the requested PCM format.
+* The queue holds a power of two between 1 and 1,048,576 frames. The callback copies a prefix into preallocated storage and drops new excess frames. `OverrunFrames()` counts these drops. `Available()` includes every pending block. `ReadInterleaved` returns up to one contiguous block, which may be shorter than the destination. Only the first `block->frames * input.Channels()` floats are written. A partial read advances the next block's timestamp and sequence. A destination containing a fractional frame returns `InvalidArgument`.
+* Poll `Check()` periodically, including after a long idle period. A stopped stream can stop producing callbacks entirely. If a callback reports failure, pending audio drains before `ReadInterleaved` returns `DeviceLost`. Handle [recovery](#real-time-ownership-and-recovery) explicitly. Destroy the input to stop capture and discard unread audio. Keep file operations on the caller side. See [audio export](AudioWriter.md) for whole-buffer and incremental output.
+
+### Capture timing
+
+`AudioInputBlock::stamp` describes the first delivered frame on the [Core clock](../../Include/Dune/Core/Time.hpp). Ignore it when the frame count is zero. Add `dune::Seconds{ double(i) / input.SampleRate() }` to locate frame `i` within the block. The Core Audio adapter maps a valid host timestamp into this clock. When host time is missing or implausible, and on miniaudio, Dune estimates the first frame from arrival time minus the block duration. The `estimated` flag identifies that path. These estimates include scheduling and driver uncertainty.
+
+`sequence` counts frames since opening, including Dune queue losses and short positive sample-time gaps reported by Core Audio. `discontinuity` marks the first delivery, a gap or a clock reset. A large hardware time jump starts a new segment without guessing a gap count. Some hardware losses are invisible to the backend. Reset any audio/video matching state on a discontinuity or after reopening. [Sync](../../Examples/Media/Sync.cpp) combines independently linked Audio and Renderer streams on the same clock.
+
+## Device discovery and hotplug
+
+Use `AudioInputDevices()` for capture and `AudioDevices()` for playback. Snapshots report an opaque `id`, device name, default status and any reported native rate and channel hints. A zero nominal rate or empty format list means the information is unavailable. Rate ranges and current channel counts are hints. Device access and configuration can still fail. Discovery and hardware probes can block and belong outside callbacks.
+
+Use `DuneAudioDevices --watch` to compare snapshots once per second without opening a capture stream. The [inspector](../../Examples/Audio/Devices.cpp) calls `AudioDeviceMonitor::Refresh()` and reports each connection, removal, change of default status and change in reported rates, channel capabilities or name. The first successful poll reports all endpoints as connected. Identical and reordered snapshots produce no changes. Input and output IDs are separate. A default switch can change two endpoints. A failed refresh preserves both previous snapshots. Borrow `Inputs()` and `Outputs()` until the next successful refresh. Changes between polls can be missed.
+
+Set either `deviceId` or `device` in the input or output configuration. The latter requires a unique exact name. Each selector is limited to 65,536 bytes, with no embedded NUL. Explicit choices are pinned to the selected ID for `Reopen()`. Backend IDs can change or be reused, and a virtual endpoint can itself follow system routing. If the ID disappears, the request fails. Show the latest device list and let the user choose a replacement before calling `Reopen(config)`. Omit both selectors to resolve the current default at each open.
+
 ## Real-time ownership and recovery
 
-Separate producer work from the device callback. Perform loading, seeking, controls, graph construction, spatial updates, device enumeration and status queries on a control thread. Effects preallocate delay storage at append time. Rendering does no I/O, locking, graph edits or allocation. The consumer callback reads a bounded single-producer/single-consumer ring in fixed chunks and writes samples or silence. Release/acquire ordering publishes slots between threads. Do not share a mixer, stream, output control surface or mutable effect chain across callers concurrently.
+Separate producer work from the device callback. Perform loading, seeking, controls, graph construction, spatial updates, device enumeration and status queries on a control thread. Effects preallocate delay storage at append time. Rendering does no I/O, locking, graph edits or allocation. An output callback reads a bounded single-producer/single-consumer ring in fixed chunks and writes samples or silence. An input callback publishes available frames to its own preallocated ring. Release/acquire ordering publishes slots between threads. Do not share a mixer, stream, endpoint control surface or mutable effect chain across callers concurrently.
 
 The application paces production. Match `AudioOutputConfig::sampleRate` to the mixer rate. A 4096-frame queue at 48 kHz can buffer about 85 ms plus hardware latency. Smaller queues improve response and need more frequent refills. Check `Available()` before rendering and retain any unwritten suffix. `SilentFrames()` counts gaps including startup. Draining the queue only confirms handoff to the backend. Destroying the output discards queued samples.
 
-Use `AudioDevices()` for exact names. Explicit selection rejects duplicates. `Info()` gives the endpoint snapshot taken at open. Check `AudioOutput::Check()` periodically, including after resume. After a disconnect, `Reopen()` retries the saved settings and resolves an unset device to the current default. `Reopen(config)` tries different settings. The replacement must start before the old endpoint is closed. This can fail for exclusive hardware. Failure leaves the previous endpoint intact. Success discards queued samples, resets the silence counter and invalidates borrowed info. The mixer survives. Physical unplug, suspend, default-device changes and nondefault devices require live checks.
+For input and output, [choose a device](#device-discovery-and-hotplug) at open. `Info()` gives the endpoint snapshot taken at open. Check `AudioOutput::Check()` or `AudioInput::Check()` periodically, including after resume. After a disconnect, `Reopen()` retries the saved settings and resolves an unset device to the current default. `Reopen(config)` tries different settings. The replacement must start before the old endpoint is closed. This can fail for exclusive hardware. Failure leaves the previous endpoint intact. Success discards queued samples, resets the output silence counter or input overrun counter and invalidates borrowed info. The mixer survives. Physical unplug, suspend, default-device changes and nondefault devices require live checks.
 
 ## Implementation and tests
 
@@ -175,10 +235,14 @@ Use `AudioDevices()` for exact names. Explicit selection rejects duplicates. `In
 | Bounded import | [Import.cpp](../../Source/Audio/Import.cpp) | Recheck actual decoded count regardless of headers. |
 | Background decoder | [DecoderWorker.cpp](../../Source/Audio/DecoderWorker.cpp) | Cancel old generations and join before closing the decoder. |
 | Resampling and channel order | [Resampling.hpp](../../Source/Audio/Resampling.hpp), [Channels.cpp](../../Source/Audio/Channels.cpp) | Configure filters between blocks, downmix according to speaker labels. |
+| Input and timing | [Input.cpp](../../Source/Audio/Input.cpp), [CaptureQueue.hpp](../../Source/Audio/CaptureQueue.hpp), [Microphone.mm](../../Source/Audio/Microphone.mm) | Obtain permission on the control thread, publish samples and timestamps together, stop the callback before releasing storage. |
+| Device discovery | [AudioEndpoints.hpp](../../Source/Audio/AudioEndpoints.hpp), [DeviceSelection.hpp](../../Source/Audio/DeviceSelection.hpp) | Keep IDs scoped by direction. Preserve the previous endpoint on failed recovery. |
 | Ring and hardware | [Output.cpp](../../Source/Audio/Output.cpp) | Stop callback before destroying the queue. |
 
 To add an effect, declare settings in `Effects.hpp`, extend the settings variant, add private processor state and a Prepare overload in `Effects.cpp`, then test impulse response, wet mix, bypass and invalid parameters. To add a file type, use an existing decoder, define bounded container checks before opening, add valid and malformed tests, seed the fuzzer and update the table.
 
-Configure with `cmake --preset audio`, build with `cmake --build --preset audio` and run `ctest --preset audio -R '^Audio(Codecs)?$'`. [Audio](../../Tests/Audio.cpp) covers playback, DSP, queue contention, WAVE and malformed metadata. AudioCodecs checks [silent and non-silent compressed fixtures](../../Tests/Fixtures/Audio.md) and needs access to system codecs on macOS. Neither test opens an audio endpoint. `DUNE_TEST_LIVE=ON` adds a live test that queues silence. See [import fuzzing](../Development/Verification.md#import-fuzzing) for bounded corpus runs.
+Configure with `cmake --preset audio`, build with `cmake --build --preset audio` and run `ctest --preset audio -R '^Audio(Codecs|Input|Writer)?$'`. [Audio](../../Tests/Audio.cpp) covers playback, DSP, queue contention, WAVE and malformed metadata. AudioCodecs checks [silent and non-silent compressed fixtures](../../Tests/Fixtures/Audio.md) and needs access to system codecs on macOS. These tests run without opening an audio endpoint. [AudioInput](../../Tests/AudioInput.cpp) covers partial reads, wraparound, timestamp provenance, dropped frames, concurrent delivery, synthetic removal, reconnection by ID and default changes. [AudioWriter](../../Tests/AudioWriter.cpp) covers file export. `DUNE_TEST_LIVE=ON` adds a live test that queues silence. See [import fuzzing](../Development/Verification.md#import-fuzzing) for bounded corpus runs.
 
 On arm64 macOS, the streamed voice tests passed under ASan and UBSan. They compare WAVE playback against a resident voice across loop seams, large skips, pitch changes, fades and effects. They also cover insufficient input, replay and completion. AudioCodecs checked decoded EOF and oversized loop regions with the silent compressed fixtures. The non-silent tests check channel order, seek results and metadata bounds. Native Windows and Linux validation is still required.
+
+The audio input tests passed in static and shared Debug builds on arm64 macOS and with ASan+UBSan and TSan. The same synthetic cases passed in a separate build using miniaudio 0.11.23. The Core Audio inspector found one input and one output with IDs and current rates. Physical microphone permission, capture, unplug and recovery remain opt-in checks on each native host.

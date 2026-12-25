@@ -271,6 +271,9 @@ struct CoreTextLayout final : TextEngine {
           CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, codes.data(), boxes.data(),
                                           range.length);
           for (CFIndex j = 0; j < range.length; ++j) {
+            if (indices[j] >= count) {
+              continue; // Private empty-line marker.
+            }
             const auto &box = boxes[j];
             Rectf ink{};
             if (!CGRectIsEmpty(box) && !CGRectIsNull(box)) {
@@ -317,6 +320,27 @@ struct CoreTextLayout final : TextEngine {
     return static_cast<CTLineRef>(CFArrayGetValueAtIndex(lines, static_cast<CFIndex>(index)));
   }
 
+  void CollectGeometry(TextGeometry &map) const override {
+    const auto &bytes = Indices().bytes;
+    for (std::size_t row = 0; row < origins.size(); ++row) {
+      auto line = Line(row);
+      const auto range = CTLineGetStringRange(line);
+      const auto start = bytes[std::min(range.location, count)];
+      const auto origin = origins[row];
+      const auto baseline = static_cast<float>(bounds.top + bounds.contentHeight - origin.y);
+      CGFloat ascent{}, descent{};
+      CTLineGetTypographicBounds(line, &ascent, &descent, nullptr);
+      map.Line(start, static_cast<float>(origin.x), baseline - static_cast<float>(ascent),
+               static_cast<float>(ascent + descent), baseline);
+      // The trailing index names the final UTF-16 unit of a native cluster.
+      CTLineEnumerateCaretOffsets(line, ^(double x, CFIndex index, bool leading, bool *) {
+        if (index >= 0 && index < count) {
+          map.Edge(bytes[index + (leading ? 0 : 1)], !leading, static_cast<float>(origin.x + x));
+        }
+      });
+    }
+  }
+
   std::optional<std::size_t> HitTest(Vector2f point) const override {
     if (origins.empty()) {
       return {};
@@ -339,7 +363,7 @@ struct CoreTextLayout final : TextEngine {
     if (offset == kCFNotFound) {
       return {};
     }
-    return static_cast<std::size_t>(offset);
+    return static_cast<std::size_t>(std::min(offset, count));
   }
 
   std::optional<Vector2f> CharacterPosition(std::size_t index) const override {
@@ -401,11 +425,18 @@ std::expected<void, Error> EnumerateFonts(FontCatalog &catalog) {
 
 std::expected<std::shared_ptr<TextEngine>, Error> ShapeText(std::string_view text, TextStyle style) {
   @autoreleasepool {
-    NSString *string = [[NSString alloc] initWithBytes:text.data()
+    NSString *string = [[NSString alloc] initWithBytes:text.empty() ? "" : text.data()
                                                 length:text.size()
                                               encoding:NSUTF8StringEncoding];
     if (!string) {
       return std::unexpected(Error{ ErrorCode::InvalidData, "Text is not valid UTF-8" });
+    }
+    const auto count = static_cast<CFIndex>(string.length);
+    // CoreText omits the last empty paragraph. Shape a zero-width space on
+    // that line only, keeping it outside every public offset and glyph range.
+    if (text.empty() || text.ends_with('\n') || text.ends_with('\r') || text.ends_with("\u2028") ||
+        text.ends_with("\u2029")) {
+      string = [string stringByAppendingString:@"\u200b"];
     }
     auto font = MakeFont(style);
     if (!font) {
@@ -491,8 +522,7 @@ std::expected<std::shared_ptr<TextEngine>, Error> ShapeText(std::string_view tex
 
     auto path = Adopt(CGPathCreateWithRect(CGRectMake(0, 0, bounds->size.x, bounds->contentHeight), nullptr));
     auto frame = Adopt(path ? CTFramesetterCreateFrame(setter.get(), all, path.get(), nullptr) : nullptr);
-    const auto count = static_cast<CFIndex>(string.length);
-    if (!frame || CTFrameGetVisibleStringRange(frame.get()).length != count) {
+    if (!frame || CTFrameGetVisibleStringRange(frame.get()).length != static_cast<CFIndex>(string.length)) {
       return std::unexpected(Error{ ErrorCode::InvalidArgument, "Text does not fit the requested layout" });
     }
     const FontMetrics metrics{ static_cast<float>(CTFontGetAscent(font.get())),

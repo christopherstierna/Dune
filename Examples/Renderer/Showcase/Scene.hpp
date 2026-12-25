@@ -129,15 +129,15 @@ inline bool Handle(const Event &event, Size2u size, View &view) {
     view.paused = !view.paused;
   }
   if (const auto *key = event.GetIf<EventKey>(); key && key->pressed && !key->repeated) {
-    const auto code = key->keyCode;
-    if (code == 27 || code == 0xff1b) {
+    const auto code = key->key;
+    if (code == Key::Escape) {
       return false;
     }
-    if (code == ' ') {
+    if (code == Key::Space) {
       view.paused = !view.paused;
-    } else if (code >= '1' && code <= '3') {
-      view.layers = static_cast<int>(code - '0');
-    } else if (code == 'r' || code == 'R') {
+    } else if (code >= Key::Digit1 && code <= Key::Digit3) {
+      view.layers = static_cast<int>(code) - static_cast<int>(Key::Digit0);
+    } else if (code == Key::R) {
       view = {};
     }
   }

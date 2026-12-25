@@ -1,4 +1,7 @@
+#include "CursorImage.hpp"
+#include "KeyMapping.hpp"
 #include "Peer.hpp"
+#include "Pointer.hpp"
 
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -54,13 +57,44 @@ Flags<Modifier> Modifiers(NSEvent *event) {
   return result;
 }
 
-EventKey Key(NSEvent *event, bool pressed) {
+EventKey KeyboardEvent(NSEvent *event, bool pressed) {
   NSString *characters = event.charactersIgnoringModifiers;
   std::uint32_t key = characters.length ? [characters characterAtIndex:0] : 0;
   if (characters.length > 1 && CFStringIsSurrogateHighCharacter(key)) {
     key = CFStringGetLongCharacterForSurrogatePair(key, [characters characterAtIndex:1]);
   }
-  return { event.keyCode, key, Modifiers(event), pressed, static_cast<bool>(event.isARepeat) };
+  const auto physical = detail::ApplePosition(event.keyCode);
+  auto symbol = key;
+  // charactersIgnoringModifiers still applies Shift. Resolve the base layout
+  // without affecting composition or replacing the legacy native scalar.
+  if (event.modifierFlags & NSEventModifierFlagShift) {
+    if (@available(macOS 10.15, *)) {
+      NSString *base = [event charactersByApplyingModifiers:0];
+      if (base.length == 1) {
+        symbol = [base characterAtIndex:0];
+      }
+    }
+  }
+  return { event.keyCode,
+           key,
+           Modifiers(event),
+           pressed,
+           static_cast<bool>(event.isARepeat),
+           detail::AppleKey(physical, symbol),
+           physical };
+}
+
+NSEvent *WakeMessage() {
+  static NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                             location:NSZeroPoint
+                                        modifierFlags:0
+                                            timestamp:0
+                                         windowNumber:0
+                                              context:nil
+                                              subtype:0
+                                                data1:0
+                                                data2:0];
+  return event;
 }
 } // namespace
 
@@ -76,15 +110,6 @@ EventKey Key(NSEvent *event, bool pressed) {
 
 @interface DuneWindow : NSWindow
 @end
-@implementation DuneWindow
-- (BOOL)canBecomeKeyWindow {
-  return YES;
-}
-- (BOOL)canBecomeMainWindow {
-  return YES;
-}
-@end
-
 // AppKit retains the view through the window. Clear its C++ backpointer before
 // closing because queued Objective-C messages may still retain the view.
 @interface DuneView : NSView <NSWindowDelegate, NSTextInputClient>
@@ -94,9 +119,46 @@ EventKey Key(NSEvent *event, bool pressed) {
 @property(nonatomic) NSRange selection;
 @property(nonatomic) BOOL fullscreenTransition;
 @property(nonatomic) BOOL confined;
-@property(nonatomic) NSPoint virtualPosition;
+@property(nonatomic) NSRect candidate;
+@property(nonatomic) NSPoint confinedPosition;
+@property(nonatomic) HitTest frameAction;
+@property(nonatomic) NSRect frameStart;
+@property(nonatomic) NSPoint pressScreen;
+@property(nonatomic) BOOL relative;
+- (BOOL)beginFramePress:(NSEvent *)event;
+- (NSPoint)bounded:(NSPoint)point;
 - (BOOL)placeCursor;
 - (void)keepInside;
+@end
+
+@implementation DuneWindow
+- (BOOL)canBecomeKeyWindow {
+  return YES;
+}
+- (BOOL)canBecomeMainWindow {
+  return YES;
+}
+// NSWindow may claim a corner press before its content view receives mouseDown:.
+// Only intercept custom frame gestures. Keep client clicks and the native frame on AppKit's path.
+- (void)sendEvent:(NSEvent *)event {
+  if ([self.contentView isKindOfClass:DuneView.class]) {
+    auto *view = (DuneView *)self.contentView;
+    if (event.type == NSEventTypeLeftMouseDown && [view beginFramePress:event]) {
+      return;
+    }
+    if (view.frameAction != HitTest::Client) {
+      if (event.type == NSEventTypeLeftMouseDragged) {
+        [view mouseDragged:event];
+        return;
+      }
+      if (event.type == NSEventTypeLeftMouseUp) {
+        [view mouseUp:event];
+        return;
+      }
+    }
+  }
+  [super sendEvent:event];
+}
 @end
 
 @implementation DuneView
@@ -116,6 +178,24 @@ EventKey Key(NSEvent *event, bool pressed) {
 - (BOOL)windowShouldClose:(NSWindow *)sender {
   [self emit:EventWindowCloseRequest{}];
   return NO;
+}
+- (void)windowDidExpose:(NSNotification *)notification {
+  [self emit:EventWindowExposed{}];
+}
+- (void)windowDidChangeOcclusionState:(NSNotification *)notification {
+  if (self.window.occlusionState & NSWindowOcclusionStateVisible) {
+    [self emit:EventWindowExposed{}];
+  }
+}
+- (void)windowDidMiniaturize:(NSNotification *)notification {
+  if (self.peer) {
+    self.peer->UpdateMinimized(true);
+  }
+}
+- (void)windowDidDeminiaturize:(NSNotification *)notification {
+  if (self.peer) {
+    self.peer->UpdateMinimized(false);
+  }
 }
 // The fullscreen style bit changes during the animation. Do not rebuild
 // the window's frame until AppKit finishes the transition in either direction.
@@ -137,13 +217,20 @@ EventKey Key(NSEvent *event, bool pressed) {
 - (void)windowDidFailToExitFullScreen:(NSWindow *)window {
   self.fullscreenTransition = NO;
 }
+- (void)rebasePointer {
+  if (self.confined) {
+    self.confinedPosition = [self bounded:[self convertPoint:self.window.mouseLocationOutsideOfEventStream
+                                                    fromView:nil]];
+    [self keepInside];
+  }
+}
 - (void)windowDidResize:(NSNotification *)notification {
-  [self keepInside];
+  [self rebasePointer];
   [self emit:EventWindowResized{ Dimensions(self.bounds),
                                  Dimensions([self convertRectToBacking:self.bounds]) }];
 }
 - (void)windowDidMove:(NSNotification *)notification {
-  [self keepInside];
+  [self rebasePointer];
   [self emit:EventWindowMoved{ Origin(self.window.frame) }];
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
@@ -154,6 +241,7 @@ EventKey Key(NSEvent *event, bool pressed) {
   [self emit:EventFocus{ true }];
 }
 - (void)windowDidResignKey:(NSNotification *)notification {
+  self.frameAction = HitTest::Client;
   if (self.peer) {
     (void)self.peer->SetRelativeMouse(false);
     (void)self.peer->SetCursorConfined(false);
@@ -166,7 +254,7 @@ EventKey Key(NSEvent *event, bool pressed) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-  [self emit:Key(event, true)];
+  [self emit:KeyboardEvent(event, true)];
   if ((event.modifierFlags & NSEventModifierFlagCommand) &&
       [event.charactersIgnoringModifiers isEqualToString:@"q"]) {
     detail::EmitGlobal(EventQuit{});
@@ -175,11 +263,13 @@ EventKey Key(NSEvent *event, bool pressed) {
   }
 }
 - (void)keyUp:(NSEvent *)event {
-  [self emit:Key(event, false)];
+  [self emit:KeyboardEvent(event, false)];
 }
 - (void)flagsChanged:(NSEvent *)event {
   const bool pressed = CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, event.keyCode);
-  [self emit:EventKey{ event.keyCode, 0, Modifiers(event), pressed, false }];
+  const auto position = detail::ApplePosition(event.keyCode);
+  [self emit:EventKey{ event.keyCode, 0, Modifiers(event), pressed, false, static_cast<Key>(position),
+                       position }];
 }
 
 - (void)insertText:(id)value replacementRange:(NSRange)range {
@@ -228,7 +318,7 @@ EventKey Key(NSEvent *event, bool pressed) {
   if (actual) {
     *actual = self.markedRange;
   }
-  return [self.window convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 1, 16) toView:nil]];
+  return [self.window convertRectToScreen:[self convertRect:self.candidate toView:nil]];
 }
 - (void)doCommandBySelector:(SEL)selector {
   // Editing commands are handled by the client's key event stream.
@@ -237,39 +327,77 @@ EventKey Key(NSEvent *event, bool pressed) {
 - (void)resetCursorRects {
   [self addCursorRect:self.bounds cursor:self.cursor ? self.cursor : NSCursor.arrowCursor];
 }
-// With association disabled, only these warps move the visible cursor. No
-// accessibility permission, global event monitor or synthetic click is needed.
+// Keep system acceleration and display scaling. The relative mode alone
+// dissociates the pointer. Never integrate device deltas into absolute positions.
+- (NSPoint)bounded:(NSPoint)point {
+  const auto size = self.bounds.size;
+  const auto p = detail::ConfinedPoint({ point.x, point.y }, { size.width, size.height },
+                                       self.window.backingScaleFactor);
+  return NSMakePoint(p.x, p.y);
+}
 - (BOOL)placeCursor {
   if (NSIsEmptyRect(self.bounds)) {
     return NO;
   }
-  auto p = self.virtualPosition;
-  const auto inset = 0.5 / std::max<CGFloat>(1, self.window.backingScaleFactor);
-  p.x = std::clamp(p.x, NSMinX(self.bounds) + inset, NSMaxX(self.bounds) - inset);
-  p.y = std::clamp(p.y, NSMinY(self.bounds) + inset, NSMaxY(self.bounds) - inset);
-  self.virtualPosition = p;
-  const auto screen = [self.window convertPointToScreen:[self convertPoint:p toView:nil]];
-  return CGWarpMouseCursorPosition(CGPointMake(screen.x, DesktopTop() - screen.y)) == kCGErrorSuccess;
+  const auto current = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+  const auto point = [self bounded:current];
+  if (NSEqualPoints(point, current)) {
+    return YES;
+  }
+  const auto screen = [self.window convertPointToScreen:[self convertPoint:point toView:nil]];
+  if (CGWarpMouseCursorPosition(CGPointMake(screen.x, DesktopTop() - screen.y)) != kCGErrorSuccess) {
+    return NO;
+  }
+  self.confinedPosition = point;
+  return YES;
 }
 - (void)keepInside {
-  if (self.confined && self.peer && ![self placeCursor]) {
+  if (self.confined && self.peer && self.window.keyWindow && ![self placeCursor]) {
     (void)self.peer->SetCursorConfined(false);
   }
 }
+- (void)mouseExited:(NSEvent *)event {
+  [self keepInside];
+}
 - (Point2f)point:(NSEvent *)event {
-  auto point = self.confined ? self.virtualPosition : [self convertPoint:event.locationInWindow fromView:nil];
+  auto point = [self convertPoint:event.locationInWindow fromView:nil];
+  if (self.confined) {
+    point = [self bounded:point];
+  }
   return { static_cast<float>(point.x), static_cast<float>(point.y) };
 }
 - (void)mouseMoved:(NSEvent *)event {
+  const auto point = [self point:event];
+  Vector2f delta{ static_cast<float>(event.deltaX), static_cast<float>(event.deltaY) };
   if (self.confined) {
-    self.virtualPosition =
-        NSMakePoint(self.virtualPosition.x + event.deltaX, self.virtualPosition.y + event.deltaY);
+    delta = point - Point2f{ static_cast<float>(self.confinedPosition.x),
+                             static_cast<float>(self.confinedPosition.y) };
+    self.confinedPosition = NSMakePoint(point.x, point.y);
     [self keepInside];
   }
-  [self emit:EventMouseMoved{ [self point : event],
-                              { static_cast<float>(event.deltaX), static_cast<float>(event.deltaY) } }];
+  [self emit:EventMouseMoved{ point, delta }];
 }
 - (void)mouseDragged:(NSEvent *)event {
+  if (self.frameAction != HitTest::Client) {
+    const auto screen = [self.window convertPointToScreen:event.locationInWindow];
+    const auto rect = self.frameStart;
+    if (self.frameAction == HitTest::Drag) {
+      // AppKit normally consumes the drag. Some event sources continue delivering it locally.
+      [self.window setFrameOrigin:NSMakePoint(rect.origin.x + screen.x - self.pressScreen.x,
+                                              rect.origin.y + screen.y - self.pressScreen.y)];
+    } else {
+      const auto minimum = self.window.contentMinSize;
+      const auto maximum = self.window.contentMaxSize;
+      const auto aspect = self.window.contentAspectRatio;
+      const auto next = detail::ResizeFrame(
+          { NSMinX(rect), -NSMaxY(rect), rect.size.width, rect.size.height }, self.frameAction,
+          { screen.x - self.pressScreen.x, self.pressScreen.y - screen.y }, { minimum.width, minimum.height },
+          { maximum.width, maximum.height }, { aspect.width, aspect.height });
+      const auto content = NSMakeRect(next.x, -next.y - next.height, next.width, next.height);
+      [self.window setFrame:[self.window frameRectForContentRect:content] display:YES];
+    }
+    return;
+  }
   [self mouseMoved:event];
 }
 - (void)rightMouseDragged:(NSEvent *)event {
@@ -283,10 +411,38 @@ EventKey Key(NSEvent *event, bool pressed) {
   auto button = static_cast<MouseButton>(std::min<NSInteger>(event.buttonNumber, 5));
   [self emit:EventMouseButton{ button, pressed, [self point:event] }];
 }
+- (BOOL)beginFramePress:(NSEvent *)event {
+  self.frameAction = HitTest::Client;
+  if (!self.peer || !self.peer->hitTest || self.confined || self.relative || self.fullscreenTransition ||
+      (self.window.styleMask & NSWindowStyleMaskFullScreen) || self.peer->IsExclusiveFullscreen()) {
+    return NO;
+  }
+  const auto point = [self point:event];
+  if (!NSPointInRect(NSMakePoint(point.x, point.y), self.bounds)) {
+    return NO;
+  }
+  const auto hit = self.peer->Classify(point);
+  if (hit == HitTest::Client) {
+    return NO;
+  }
+  self.frameAction = hit;
+  self.pressScreen = [self.window convertPointToScreen:event.locationInWindow];
+  if (hit == HitTest::Drag) {
+    self.frameStart = self.window.frame;
+    [self.window performWindowDragWithEvent:event];
+  } else {
+    self.frameStart = [self.window contentRectForFrameRect:self.window.frame];
+  }
+  return YES;
+}
 - (void)mouseDown:(NSEvent *)event {
   [self button:event pressed:true];
 }
 - (void)mouseUp:(NSEvent *)event {
+  if (event.buttonNumber == 0 && self.frameAction != HitTest::Client) {
+    self.frameAction = HitTest::Client;
+    return;
+  }
   [self button:event pressed:false];
 }
 - (void)rightMouseDown:(NSEvent *)event {
@@ -438,6 +594,13 @@ public:
     window.title = String(config.title);
     window.acceptsMouseMovedEvents = YES;
     view.peer = this;
+    view.candidate = NSMakeRect(0, 0, 1, 16);
+    [view addTrackingArea:[[NSTrackingArea alloc]
+                              initWithRect:NSZeroRect
+                                   options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow |
+                                           NSTrackingInVisibleRect
+                                     owner:view
+                                  userInfo:nil]];
     view.allowedTouchTypes = NSTouchTypeMaskIndirect | NSTouchTypeMaskDirect;
     window.contentView = view;
     window.delegate = view;
@@ -454,8 +617,11 @@ public:
 
   ~AppKitPeer() override {
     @autoreleasepool {
+      DetachFamily();
       if (mouseOwner == this) {
-        CGAssociateMouseAndMouseCursorPosition(true);
+        if (view.relative) {
+          CGAssociateMouseAndMouseCursorPosition(true);
+        }
         mouseOwner = nullptr;
       }
       view.confined = NO;
@@ -489,7 +655,45 @@ public:
              .composition = true,
              .cursorConfinement = true,
              .decorations = true,
-             .exclusiveFullscreen = true };
+             .exclusiveFullscreen = true,
+             .placement = true,
+             .aspectRatio = (window.styleMask & NSWindowStyleMaskResizable) != 0,
+             .parent = true,
+             .minimizedState = true,
+             .hitTest = true,
+             .textInputRect = true };
+  }
+  detail::Status SetTextInputRect(Rectf caret) override {
+    view.candidate = NSMakeRect(caret.x, caret.y, caret.width, caret.height);
+    [view.inputContext invalidateCharacterCoordinates];
+    return {};
+  }
+  static bool CheckConfinement() {
+    if (mouseOwner && mouseOwner->view.confined) {
+      [mouseOwner->view keepInside];
+      return true;
+    }
+    return false;
+  }
+  WindowState ObserveState() const override {
+    return { bool(window.keyWindow), bool(window.visible), bool(window.miniaturized), bool(window.zoomed) };
+  }
+  std::expected<Recti, Error> FrameBounds() const override {
+    const auto origin = Origin(window.frame);
+    const auto size = Dimensions(window.frame);
+    return Recti{ origin.x, origin.y, static_cast<int>(size.x), static_cast<int>(size.y) };
+  }
+  detail::Status SetAspect(std::optional<Size2u> ratio) override {
+    window.contentAspectRatio = ratio ? NSMakeSize(ratio->x, ratio->y) : NSZeroSize;
+    return {};
+  }
+  bool ChangeParent(detail::WindowPeer *next) noexcept override {
+    [window.parentWindow removeChildWindow:window];
+    if (next) {
+      auto *owner = static_cast<AppKitPeer *>(next)->window;
+      [owner addChildWindow:window ordered:NSWindowAbove];
+    }
+    return true;
   }
   Size2u Size() const override {
     return Dimensions(view.bounds);
@@ -665,6 +869,37 @@ public:
     case Cursor::Crosshair:
       view.cursor = NSCursor.crosshairCursor;
       break;
+    case Cursor::Grab:
+      view.cursor = NSCursor.openHandCursor;
+      break;
+    case Cursor::Grabbing:
+      view.cursor = NSCursor.closedHandCursor;
+      break;
+    case Cursor::NotAllowed:
+      view.cursor = NSCursor.operationNotAllowedCursor;
+      break;
+    case Cursor::ResizeHorizontal:
+      view.cursor = NSCursor.resizeLeftRightCursor;
+      break;
+    case Cursor::ResizeVertical:
+      view.cursor = NSCursor.resizeUpDownCursor;
+      break;
+    case Cursor::ResizeNWSE:
+    case Cursor::ResizeNESW:
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+      if (@available(macOS 15.0, *)) {
+        auto edge = cursor == Cursor::ResizeNWSE ? NSCursorFrameResizePositionTopLeft
+                                                 : NSCursorFrameResizePositionTopRight;
+        view.cursor = [NSCursor frameResizeCursorFromPosition:edge
+                                                 inDirections:NSCursorFrameResizeDirectionsAll];
+        break;
+      }
+#endif
+      return detail::InstallShape(*this, cursor);
+    case Cursor::Wait:
+    case Cursor::Move:
+    case Cursor::Help:
+      return detail::InstallShape(*this, cursor);
     case Cursor::Hidden:
       view.cursor = [[NSCursor alloc] initWithImage:[[NSImage alloc] initWithSize:NSMakeSize(1, 1)]
                                             hotSpot:NSZeroPoint];
@@ -722,13 +957,15 @@ public:
       return std::unexpected(
           Error{ ErrorCode::InvalidState, "Pointer mode requires exclusive keyboard focus" });
     }
-    if (CGAssociateMouseAndMouseCursorPosition(!enabled) != kCGErrorSuccess) {
+    if (!confine && CGAssociateMouseAndMouseCursorPosition(!enabled) != kCGErrorSuccess) {
       return detail::PlatformError("Could not change mouse cursor association");
     }
     mouseOwner = enabled ? this : nullptr;
     view.confined = enabled && confine;
+    view.relative = enabled && !confine;
     if (view.confined) {
-      view.virtualPosition = [view convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
+      view.confinedPosition = [view bounded:[view convertPoint:window.mouseLocationOutsideOfEventStream
+                                                      fromView:nil]];
       if (![view placeCursor]) {
         (void)Pointer(false, true);
         return detail::PlatformError("Cannot place the cursor inside this window");
@@ -809,21 +1046,41 @@ std::unique_ptr<detail::WindowPeer> detail::CreatePeer(const WindowConfig &confi
   }
 }
 
-void detail::Pump(bool block) {
+void detail::PrepareWake() {
+  // Construct once on the main thread. The worker only posts the immutable event.
+  if (!WakeMessage()) {
+    throw std::runtime_error("Could not allocate the AppKit wake event");
+  }
+}
+
+void detail::SignalWake() noexcept {
+  @autoreleasepool {
+    if (auto *event = WakeMessage()) {
+      [NSApp postEvent:event atStart:YES];
+    }
+  }
+}
+
+void detail::Pump(bool block, Clock::time_point until) {
   @autoreleasepool {
     RequireMainThread();
     const bool controllers = SampleGamepads();
+    const bool confining = AppKitPeer::CheckConfinement();
     // A stream of controller changes must still let the native window queue advance.
     // Wait only on the first attempt and drain any unrelated events without blocking.
     const bool wait = block && !Pending();
+    const auto now = Clock::now();
+    const auto interval =
+        until > now ? std::min(controllers || confining ? 1.0 / 120 : 0.25, Seconds{ until - now }.count())
+                    : 0.;
     NSDate *deadline =
-        wait ? [NSDate dateWithTimeIntervalSinceNow:controllers ? 1.0 / 120 : 0.25] : NSDate.distantPast;
+        wait && interval > 0 ? [NSDate dateWithTimeIntervalSinceNow:interval] : NSDate.distantPast;
     for (unsigned count = 0; count < 64; ++count) {
       NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                           untilDate:deadline
                                              inMode:NSDefaultRunLoopMode
                                             dequeue:YES];
-      if (!event) {
+      if (!event || event == WakeMessage()) {
         break;
       }
       [NSApp sendEvent:event];

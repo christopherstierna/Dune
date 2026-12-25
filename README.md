@@ -1,8 +1,8 @@
 # Dune
 
-**Dune 1.0.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add 2D drawing, webcam capture, text, audio or extended math as needed.
+**Dune 1.3.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add 2D drawing, image processing, camera capture, text, audio recording and playback, data formats or extended math as needed.
 
-[Build and link](Documentation/Guides/Build.md) · [Examples](Examples/README.md) · [Module guides](#choose-a-module) · [Platform status](Documentation/Development/Roadmap.md#native-evidence) · [Changelog](Documentation/Development/CHANGELOG.md)
+[Developer guide](Documentation/README.md) · [API by name](Documentation/Reference/README.md) · [Build and link](Documentation/Guides/Build.md) · [Examples](Examples/README.md) · [Module guides](#choose-a-module) · [Platform status](Documentation/Development/Roadmap.md#native-evidence) · [Changelog](Documentation/Development/CHANGELOG.md)
 
 [![The Crossing, an interactive scene drawn with Dune](Examples/Renderer/Showcase/Preview.png)](Examples/README.md#the-crossing)
 
@@ -64,23 +64,50 @@ cmake --build Build
 Build/Hello
 ```
 
-Keep windows and event handling on the main thread. `WaitEvent()` sleeps until there is work. For a continuously updating app, drain `PollEvent()` each frame. See the [event loop guide](Documentation/Modules/Window.md).
+Keep windows and event handling on the main thread. `WaitEvent()` sleeps until there is work. For a continuously updating app, drain `PollEvent()` each frame. See [event loops and portable shortcuts](Documentation/Modules/EventLoop.md) and [draw your first frame](Documentation/README.md#draw-your-first-frame).
 
 ## Choose a module
 
-Core and Window are always built. The three optional modules default to off. Enable them when configuring Dune and link their targets. For example, add `-DDUNE_RENDERER=ON` to the configure command and link `Dune::Renderer` to get drawing, images, fonts, camera capture and Window.
+Core and Window are always built. The four optional modules default to off. Enable them when configuring Dune and link their targets. For example, add `-DDUNE_RENDERER=ON` to the configure command and link `Dune::Renderer` to get drawing, images, fonts, camera capture and Window.
 
 | Target | Configure | Header and guides |
 | --- | --- | --- |
-| `Dune::Core` | Always | [Core.hpp](Include/Dune/Core.hpp) · [Timing and errors](Documentation/Modules/Core.md) · [Values and animation](Documentation/Modules/Values.md) |
-| `Dune::Window` | Always | [Window.hpp](Include/Dune/Window.hpp) · [Windows and input](Documentation/Modules/Window.md) · [Native graphics](Documentation/Guides/Interop.md) |
-| `Dune::Renderer` | `DUNE_RENDERER` | [Renderer.hpp](Include/Dune/Renderer.hpp) · [2D drawing](Documentation/Modules/Renderer.md) · [Webcams](Documentation/Modules/Camera.md) · [Fonts](Documentation/Modules/Renderer.md#system-fonts-and-font-picking) |
-| `Dune::Audio` | `DUNE_AUDIO` | [Audio.hpp](Include/Dune/Audio.hpp) · [Playback, mixing and streaming](Documentation/Modules/Audio.md) |
+| `Dune::Core` | Always | [Core.hpp](Include/Dune/Core.hpp) · [Timing and errors](Documentation/Modules/Core.md) · [Text editing](Documentation/Modules/TextBuffer.md) · [Values and animation](Documentation/Modules/Values.md) |
+| `Dune::Window` | Always | [Window.hpp](Include/Dune/Window.hpp) · [Windows and input](Documentation/Modules/Window.md) · [Custom frames](Documentation/Modules/Window.md#custom-window-hit-testing) · [Native graphics](Documentation/Guides/Interop.md) |
+| `Dune::DataFormats` | `DUNE_DATA_FORMATS` | [DataFormats.hpp](Include/Dune/DataFormats.hpp) · [JSON, YAML, TOML, CSV and TSV](Documentation/Modules/DataFormats.md) |
+| `Dune::Renderer` | `DUNE_RENDERER` | [Renderer.hpp](Include/Dune/Renderer.hpp) · [2D drawing](Documentation/Modules/Renderer.md) · [Image processing](Documentation/Modules/Renderer.md#cpu-image-processing) · [Webcams](Documentation/Modules/Camera.md) · [Fonts](Documentation/Modules/Renderer.md#system-fonts-and-font-picking) |
+| `Dune::Audio` | `DUNE_AUDIO` | [Audio.hpp](Include/Dune/Audio.hpp) · [Playback, mixing and streaming](Documentation/Modules/Audio.md) · [Microphones](Documentation/Modules/Audio.md#audio-input) · [Export](Documentation/Modules/AudioWriter.md) |
 | `Dune::Math` | `DUNE_MATH` | [Math.hpp](Include/Dune/Math.hpp) · [Matrices, rotations and geometry](Documentation/Modules/Math.md) |
 
 On Windows and Linux supply **stb** for Renderer and **miniaudio** for Audio. Linux text and font discovery use the optional Pango stack. macOS uses native frameworks. See [package requirements](Documentation/Guides/Build.md#automatic-backend-selection) and [renderer capabilities](Documentation/Backends/Renderer.md).
 
 Rendering defaults to Software. Use `dune::Renderer canvas{ window, dune::RendererBackend::Auto };` to try the platform GPU with software fallback. See [choosing a backend](Documentation/Modules/Renderer.md#choosing-a-backend) for runtime discovery and explicit selection.
+
+### Try the 1.3 multimedia examples
+
+Process a generated [photo chart](Examples/Renderer/Photo.cpp) and [match video frames to audio blocks](Documentation/Modules/Devices.md#match-a-video-frame-to-audio). Both commands run without a display and use synthetic data.
+
+```sh
+cmake --preset all
+cmake --build --preset all --target DuneRendererPhoto DuneMediaSync
+Build/Presets/all/Examples/DuneRendererPhoto
+Build/Presets/all/Examples/DuneMediaSync
+```
+
+For real hardware, [inspect devices](Documentation/Modules/Devices.md#watch-a-device-list), [choose a camera mode](Documentation/Modules/Camera.md#choose-a-mode) or [record a WAVE file](Documentation/Modules/AudioWriter.md#record-five-seconds). The recorder requires an explicit `--record` and destination.
+
+### Try the 1.2 examples
+
+Run [CustomFrame](Examples/Renderer/CustomFrame.cpp) to drag the title bar, resize from an edge or click the center to cycle cursor shapes. In [Editor](Examples/Renderer/Editor.cpp), drag across lines and type to replace the selection. Undo with Command+Z on macOS or Ctrl+Z elsewhere. Both examples need a desktop and a text engine.
+
+```sh
+cmake --preset renderer
+cmake --build --preset renderer --target DuneRendererCustomFrame DuneRendererEditor
+Build/Presets/renderer/Examples/DuneRendererCustomFrame
+Build/Presets/renderer/Examples/DuneRendererEditor
+```
+
+For a headless example, try [fixed-step simulation](Documentation/Modules/Core.md#fixed-step-simulation) at two frame rates.
 
 ### Try a camera or a font
 
@@ -92,13 +119,15 @@ Build/Presets/renderer/Examples/DuneRendererCamera --list
 Build/Presets/renderer/Examples/DuneRendererFont --list
 ```
 
-[Webcam](Examples/Renderer/Webcam.cpp) opens the default camera in a resizable window. Grant camera access if prompted. Press Escape or close the window to stop. The preview saves nothing.
+[Webcam](Examples/Renderer/Webcam.cpp) opens the default camera in a resizable window. Grant camera access if prompted. Press F to cycle through filters. Press Escape or close the window to stop. The preview saves nothing.
 
 Use [Camera](Documentation/Modules/Camera.md) to select a device or write a snapshot with `--save Build/Frame.qoi`. In your application, `CaptureFrame()` returns an owning `dune::Image` on success. Use the [font example](Examples/Renderer/Font.cpp) with `--pick` on macOS and Windows, or `--system "Family" "Style"` with names from the list.
 
 ## Development
 
-Run `cmake --preset all`, `cmake --build --preset all` and `ctest --preset all` to check all modules. Build the `DuneDocs` target with Doxygen available for the API reference. macOS has the broadest [native test coverage](Documentation/Development/Roadmap.md). Windows and Linux still need native validation.
+See the [1.1–1.3 roadmap](Documentation/Development/Roadmap.md#planned-releases) for implementation status and planned features and the [implementation handoff](Documentation/Development/FeatureHandoff.md) for examples and acceptance checks.
+
+Run `cmake --preset all`, `cmake --build --preset all` and `ctest --preset all` to check all modules. Build the `DuneDocs` target with Doxygen available for the optional HTML reference. macOS has the broadest [native test coverage](Documentation/Development/Roadmap.md#native-evidence). Windows and Linux still need native validation.
 
 [Contributing](CONTRIBUTING.md) · [Architecture](Documentation/Architecture/Overview.md) · [Design decisions](Documentation/Decisions/Index.md) · [Verification](Documentation/Development/Verification.md)
 

@@ -34,6 +34,20 @@ int main() try {
             << caps.cursorConfinement << "   D decorations " << caps.decorations << "   O opacity "
             << caps.opacity << "\nPress Esc to release the pointer or Q to quit.\n";
 
+  constexpr dune::Cursor styles[]{ dune::Cursor::Hand,
+                                   dune::Cursor::Move,
+                                   dune::Cursor::Grab,
+                                   dune::Cursor::Grabbing,
+                                   dune::Cursor::ResizeHorizontal,
+                                   dune::Cursor::ResizeVertical,
+                                   dune::Cursor::ResizeNWSE,
+                                   dune::Cursor::ResizeNESW,
+                                   dune::Cursor::Help,
+                                   dune::Cursor::Wait,
+                                   dune::Cursor::NotAllowed,
+                                   dune::Cursor::Arrow };
+  std::cout << "S cycles cursor styles. Compare the same motion before and after pressing C.\n";
+  std::size_t style{};
   bool decorated = true;
   bool opaque = true;
   Mode active = Mode::Free;
@@ -63,15 +77,15 @@ int main() try {
       }
     }
     if (auto motion = event.GetIf<dune::EventMouseMoved>()) {
-      std::cout << "Delta " << motion->delta.x << ", " << motion->delta.y << '\n';
+      std::cout << "Position " << motion->position.x << ", " << motion->position.y << "   Delta "
+                << motion->delta.x << ", " << motion->delta.y << '\n';
     }
     const auto *key = event.GetIf<dune::EventKey>();
     if (!key || !key->pressed || key->repeated) {
       continue;
     }
-    // Escape is 27 on AppKit and Win32, and XK_Escape on X11 and Wayland.
-    auto code = key->keyCode;
-    if (code == 27 || code == 0xff1b) {
+    const auto code = key->key;
+    if (code == dune::Key::Escape) {
       change(Mode::Free);
       continue;
     }
@@ -79,26 +93,25 @@ int main() try {
         key->modifiers.Contains(dune::Modifier::Super)) {
       continue;
     }
-#ifndef _WIN32
-    // Win32 already emits uppercase virtual keys for letters.
-    if (code >= 'a' && code <= 'z') {
-      code -= 'a' - 'A';
-    }
-#endif
-    if (code == 'Q') {
+    if (code == dune::Key::Q) {
       break;
     }
-    if (code == 'R') {
+    if (code == dune::Key::S) {
+      if (auto result = window.SetCursor(styles[style]); !result) {
+        std::cerr << result.error().Message() << '\n';
+      }
+      style = (style + 1) % std::size(styles);
+    } else if (code == dune::Key::R) {
       change(active == Mode::Relative ? Mode::Free : Mode::Relative);
-    } else if (code == 'C') {
+    } else if (code == dune::Key::C) {
       change(active == Mode::Confined ? Mode::Free : Mode::Confined);
-    } else if (code == 'D') {
+    } else if (code == dune::Key::D) {
       if (auto result = window.SetDecorated(!decorated)) {
         decorated = !decorated;
       } else {
         std::cerr << result.error().Message() << '\n';
       }
-    } else if (code == 'O') {
+    } else if (code == dune::Key::O) {
       if (auto result = window.SetOpacity(opaque ? .7f : 1.f)) {
         opaque = !opaque;
       } else {

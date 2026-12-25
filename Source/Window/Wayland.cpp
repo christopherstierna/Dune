@@ -4,8 +4,10 @@
 #elif defined(DUNE_WAYLAND_TABLET)
 #include "tablet-v2-client-protocol.h"
 #endif
+#include "KeyMapping.hpp"
 #include "LinuxContacts.hpp"
 #include "LinuxInput.hpp"
+#include "LinuxWake.hpp"
 #ifdef DUNE_WAYLAND_ACTIVATION
 #include "xdg-activation-v1-client-protocol.h"
 #endif
@@ -18,6 +20,9 @@
 #ifdef DUNE_WAYLAND_FRACTIONAL_SCALE
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
+#endif
+#ifdef DUNE_WAYLAND_SHELL
+#include "xdg-shell-client-protocol.h"
 #endif
 #include "Peer.hpp"
 #include "WaylandBuffer.hpp"
@@ -35,6 +40,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <libdecor.h>
 #include <limits>
@@ -261,7 +267,8 @@ struct Connection {
 #endif
     pointerFocus = window;
   }
-  void Dispatch(int timeout, int clipboard = -1, bool waitForEvent = false);
+  void Dispatch(int timeout, int clipboard = -1, bool waitForEvent = false,
+                Clock::time_point deadline = Clock::time_point::max());
   wl_cursor_image *CursorImage(Cursor shape) const;
   bool ShowCursor(Cursor shape);
 };
@@ -369,6 +376,7 @@ public:
   }
 
   ~WaylandPeer() override {
+    DetachFamily();
     Detach();
     frame.reset();
 #ifdef DUNE_WAYLAND_FRACTIONAL_SCALE
@@ -384,31 +392,113 @@ public:
   }
 
   WindowCapabilities Capabilities() const override {
-    return { .sizeLimits = resizable,
-             .fullscreen = true,
-             .cursor = connection->theme != nullptr,
-             .clipboard = connection->transfers.Available(),
-             .monitors = true,
-             .fileDrop = connection->transfers.Available(),
-             .customCursor = true,
+    return {
+      .sizeLimits = resizable,
+      .fullscreen = true,
+      .cursor = connection->theme != nullptr,
+      .clipboard = connection->transfers.Available(),
+      .monitors = true,
+      .fileDrop = connection->transfers.Available(),
+      .customCursor = true,
 #ifdef DUNE_WAYLAND_POINTER_PROTOCOLS
-             .relativeMouse = connection->Supports(PointerMode::Relative),
+      .relativeMouse = connection->Supports(PointerMode::Relative),
 #endif
-             .touch = connection->touch != nullptr,
+      .touch = connection->touch != nullptr,
 #ifdef DUNE_WAYLAND_TABLET
-             .pen = connection->tabletSeat != nullptr,
+      .pen = connection->tabletSeat != nullptr,
 #endif
 #ifdef DUNE_WAYLAND_TEXT_INPUT
-             .composition = connection->textInput != nullptr,
+      .composition = connection->textInput != nullptr,
 #endif
 #ifdef DUNE_WAYLAND_ICON
-             .icon = connection->iconManager && libdecor_frame_get_xdg_toplevel(frame.get()),
+      .icon = connection->iconManager && libdecor_frame_get_xdg_toplevel(frame.get()),
 #endif
 #ifdef DUNE_WAYLAND_POINTER_PROTOCOLS
-             .cursorConfinement = connection->Supports(PointerMode::Confined),
+      .cursorConfinement = connection->Supports(PointerMode::Confined),
 #endif
-             .decorations = true };
+      .decorations = true,
+      .aspectRatio = resizable,
+#ifdef DUNE_WAYLAND_SHELL
+      .parent = libdecor_frame_get_xdg_toplevel(frame.get()) != nullptr,
+      .hitTest = libdecor_frame_get_xdg_toplevel(frame.get()) != nullptr,
+#endif
+#ifdef DUNE_WAYLAND_TEXT_INPUT
+      .textInputRect = connection->textInput != nullptr,
+#endif
+    };
   }
+#ifdef DUNE_WAYLAND_TEXT_INPUT
+  Recti textCaret{ 0, 0, 1, 1 };
+  detail::Status SetTextInputRect(Rectf caret) override {
+    if (!connection->textInput) {
+      return detail::Unsupported("Wayland text input");
+    }
+    const int x = static_cast<int>(std::floor(caret.x)), y = static_cast<int>(std::floor(caret.y));
+    textCaret = { x, y, std::max(1, static_cast<int>(std::ceil(caret.x + caret.width)) - x),
+                  std::max(1, static_cast<int>(std::ceil(caret.y + caret.height)) - y) };
+    if (connection->textFocus == this) {
+      auto input = connection->textInput.get();
+      zwp_text_input_v3_set_cursor_rectangle(input, textCaret.x, textCaret.y, textCaret.width,
+                                             textCaret.height);
+      zwp_text_input_v3_commit(input);
+    }
+    return {};
+  }
+#endif
+#ifdef DUNE_WAYLAND_SHELL
+  bool FrameButton(std::uint32_t serial, bool pressed) {
+    if (!pressed) {
+      return std::exchange(framePress, false);
+    }
+    framePress = false;
+    if (!hitTest || !connection->seat || (state & LIBDECOR_WINDOW_STATE_FULLSCREEN)) {
+      return false;
+    }
+#ifdef DUNE_WAYLAND_POINTER_PROTOCOLS
+    if (connection->lock || connection->confinement) {
+      return false;
+    }
+#endif
+    const auto zone = Classify(input.MousePosition());
+    auto top = libdecor_frame_get_xdg_toplevel(frame.get());
+    if (!top || zone == HitTest::Client) {
+      return false;
+    }
+    if (zone == HitTest::Drag) {
+      xdg_toplevel_move(top, connection->seat.get(), serial);
+    } else {
+      constexpr std::uint32_t edges[]{ XDG_TOPLEVEL_RESIZE_EDGE_NONE,   XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT,
+                                       XDG_TOPLEVEL_RESIZE_EDGE_TOP,    XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT,
+                                       XDG_TOPLEVEL_RESIZE_EDGE_RIGHT,  XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT,
+                                       XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT,
+                                       XDG_TOPLEVEL_RESIZE_EDGE_LEFT };
+      xdg_toplevel_resize(top, connection->seat.get(), serial, edges[std::to_underlying(zone)]);
+    }
+    framePress = true;
+    return true;
+  }
+  bool framePress{};
+#endif
+  WindowState ObserveState() const override {
+    return { connection->keyboardFocus == this, {}, {}, (state & LIBDECOR_WINDOW_STATE_MAXIMIZED) != 0 };
+  }
+  detail::Status SetAspect(std::optional<Size2u> ratio) override {
+    aspect = ratio;
+    return {};
+  }
+#ifdef DUNE_WAYLAND_SHELL
+  bool ChangeParent(detail::WindowPeer *next) noexcept override {
+    auto *child = libdecor_frame_get_xdg_toplevel(frame.get());
+    auto *owner =
+        next ? libdecor_frame_get_xdg_toplevel(static_cast<WaylandPeer *>(next)->frame.get()) : nullptr;
+    if (!child || (next && !owner)) {
+      return false;
+    }
+    xdg_toplevel_set_parent(child, owner);
+    wl_surface_commit(surface.get());
+    return wl_display_flush(connection->display.get()) >= 0 || errno == EAGAIN;
+  }
+#endif
 
   Size2u Size() const override {
     return size;
@@ -843,6 +933,16 @@ private:
         requested.y = static_cast<unsigned>(height);
       }
     }
+    if (!managed && aspect) {
+      const auto ratio = static_cast<double>(aspect->x) / aspect->y;
+      const auto minimum = std::max<double>(minSize.y, minSize.x / ratio);
+      const auto maximum = std::min<double>(maxSize.y, maxSize.x / ratio);
+      if (minimum <= maximum) {
+        const double suggested = requested.x != size.x ? requested.x / ratio : double(requested.y);
+        const auto h = std::clamp(suggested, minimum, maximum);
+        requested = { static_cast<unsigned>(std::lround(h * ratio)), static_cast<unsigned>(std::lround(h)) };
+      }
+    }
     state = nextState;
     Commit(managed ? requested : Constrain(requested), configuration, preferredScale);
     UpdateScale();
@@ -901,6 +1001,11 @@ private:
     if (resized) {
       Emit(EventWindowResized{ size, FramebufferSize() });
     }
+    if (buffer) {
+      // The compositor retains content between commits. A new blank
+      // backing buffer is the point at which the client must repaint.
+      Emit(EventWindowExposed{});
+    }
   }
 
   // Declare first so the connection outlives every dependent proxy, including cursor buffers.
@@ -928,6 +1033,7 @@ private:
   unsigned scale{ 120 };
   std::optional<unsigned> preferredScale;
   bool resizable;
+  std::optional<Size2u> aspect;
   bool configured{};
 };
 
@@ -945,7 +1051,8 @@ void Connection::AttachText() {
             if (auto *peer = self.Lookup(surface)) {
               self.textFocus = peer;
               zwp_text_input_v3_enable(input);
-              zwp_text_input_v3_set_cursor_rectangle(input, 0, 0, 1, 1);
+              const auto rect = peer->textCaret;
+              zwp_text_input_v3_set_cursor_rectangle(input, rect.x, rect.y, rect.width, rect.height);
               zwp_text_input_v3_commit(input);
             }
           });
@@ -1369,7 +1476,7 @@ void Connection::Remove(std::uint32_t name) {
   }
 }
 
-void Connection::Dispatch(int timeout, int clipboard, bool waitForEvent) {
+void Connection::Dispatch(int timeout, int clipboard, bool waitForEvent, Clock::time_point deadline) {
   auto *native = display.get();
   Check();
 
@@ -1400,11 +1507,12 @@ void Connection::Dispatch(int timeout, int clipboard, bool waitForEvent) {
     return;
   }
 
-  std::array<pollfd, 3 + detail::WaylandTransfer::PollSlots> fds{
+  std::array<pollfd, 4 + detail::WaylandTransfer::PollSlots> fds{
     pollfd{ wl_display_get_fd(native), POLLIN, 0 }, pollfd{ libdecor_get_fd(decor.get()), POLLIN, 0 },
-    pollfd{ clipboard, POLLIN, 0 }
+    pollfd{ clipboard, POLLIN, 0 },
+    pollfd{ waitForEvent ? detail::WakePipe::Instance().Reader() : -1, POLLIN, 0 }
   };
-  transfers.Watch(std::span{ fds }.subspan<3>(), timeout);
+  transfers.Watch(std::span{ fds }.subspan<4>(), timeout);
   if (fds[1].fd == fds[0].fd) {
     fds[1].fd = -1;
   }
@@ -1415,7 +1523,10 @@ void Connection::Dispatch(int timeout, int clipboard, bool waitForEvent) {
     }
     fds[0].events |= POLLOUT;
   }
-  const int result = poll(fds.data(), fds.size(), timeout);
+  if (waitForEvent && repeating) {
+    deadline = std::min(deadline, nextRepeat);
+  }
+  const int result = poll(fds.data(), fds.size(), detail::WaitMilliseconds(deadline, timeout));
   const int pollError = errno;
   if (result > 0 && (fds[0].revents & POLLIN)) {
     if (wl_display_read_events(native) < 0) {
@@ -1427,8 +1538,11 @@ void Connection::Dispatch(int timeout, int clipboard, bool waitForEvent) {
   if (result < 0 && pollError == EINTR) {
     return;
   }
-  if (result < 0 || ((fds[0].revents | fds[1].revents) & (POLLERR | POLLHUP | POLLNVAL))) {
+  if (result < 0 || ((fds[0].revents | fds[1].revents | fds[3].revents) & (POLLERR | POLLHUP | POLLNVAL))) {
     throw std::runtime_error("Wayland display or decoration connection failed");
+  }
+  if (fds[3].revents & POLLIN) {
+    detail::WakePipe::Instance().Drain();
   }
   drain();
   transfers.Service();
@@ -1454,6 +1568,26 @@ wl_cursor_image *Connection::CursorImage(Cursor shape) const {
     return lookup("pointer", "hand2");
   case Cursor::Crosshair:
     return lookup("crosshair", "cross");
+  case Cursor::Move:
+    return lookup("move", "fleur");
+  case Cursor::Grab:
+    return lookup("grab", "openhand");
+  case Cursor::Grabbing:
+    return lookup("grabbing", "closedhand");
+  case Cursor::ResizeHorizontal:
+    return lookup("ew-resize", "sb_h_double_arrow");
+  case Cursor::ResizeVertical:
+    return lookup("ns-resize", "sb_v_double_arrow");
+  case Cursor::ResizeNWSE:
+    return lookup("nwse-resize", "top_left_corner");
+  case Cursor::ResizeNESW:
+    return lookup("nesw-resize", "top_right_corner");
+  case Cursor::Wait:
+    return lookup("wait", "watch");
+  case Cursor::NotAllowed:
+    return lookup("not-allowed", "forbidden");
+  case Cursor::Help:
+    return lookup("help", "question_arrow");
   case Cursor::Hidden:
     return nullptr;
   }
@@ -1616,6 +1750,11 @@ const wl_pointer_listener pointerCallbacks{
             if (peer == connection.keyboardFocus) {
               connection.Input(serial);
             }
+#ifdef DUNE_WAYLAND_SHELL
+            if (button == BTN_LEFT && peer->FrameButton(serial, state == WL_POINTER_BUTTON_STATE_PRESSED)) {
+              return;
+            }
+#endif
             peer->Emit(EventMouseButton{ Button(button), state == WL_POINTER_BUTTON_STATE_PRESSED,
                                          peer->input.MousePosition() });
           }
@@ -1700,7 +1839,21 @@ void Connection::Key(ScanCode code, bool down, bool repeated, bool entering) {
   const xkb_keycode_t key = code + 8;
   auto *state = keyState.get();
   const auto symbol = state ? xkb_state_key_get_one_sym(state, key) : XKB_KEY_NoSymbol;
-  const EventKey event{ code, symbol, Modifiers(state), down, repeated };
+  auto logical = symbol;
+  auto physical = PhysicalKey::Unknown;
+  if (state) {
+    auto *map = xkb_state_get_keymap(state);
+    if (const char *name = xkb_keymap_key_get_name(map, key)) {
+      physical = detail::XkbPosition(name);
+    }
+    const auto layout = xkb_state_key_get_layout(state, key);
+    const xkb_keysym_t *base{};
+    if (layout != XKB_LAYOUT_INVALID && xkb_keymap_key_get_syms_by_level(map, key, layout, 0, &base) == 1 &&
+        (symbol < XKB_KEY_KP_Space || symbol > XKB_KEY_KP_Equal)) {
+      logical = *base;
+    }
+  }
+  const EventKey event{ code, symbol, Modifiers(state), down, repeated, detail::XkbKey(logical), physical };
   if (entering) {
     // Keys already held when focus arrives update the snapshot without spuriously typing text.
     keyboardFocus->input.Apply(Event{ keyboardFocus->id, event });
@@ -1923,14 +2076,17 @@ std::unique_ptr<detail::WindowPeer> detail::CreatePeer(const WindowConfig &confi
   return std::make_unique<WaylandPeer>(config);
 }
 
-void detail::Pump(bool block) {
+void detail::PrepareWake() {
+  (void)WakePipe::Instance();
+}
+
+void detail::SignalWake() noexcept {
+  WakePipe::Instance().Signal();
+}
+
+void detail::Pump(bool block, Clock::time_point deadline) {
   auto connection = Connect();
   int timeout = block ? -1 : 0;
-  if (block && connection->repeating) {
-    const auto remaining = connection->nextRepeat - Clock::now();
-    timeout =
-        static_cast<int>(std::max(0ms, std::chrono::ceil<std::chrono::milliseconds>(remaining)).count());
-  }
 #ifdef DUNE_WINDOW_GAMEPADS
   const int interval = SampleGamepads() ? 8 : 250;
   if (Pending()) {
@@ -1939,7 +2095,7 @@ void detail::Pump(bool block) {
     timeout = timeout < 0 ? interval : std::min(timeout, interval);
   }
 #endif
-  connection->Dispatch(timeout, -1, block);
+  connection->Dispatch(timeout, -1, block, deadline);
   if (connection->repeating && Clock::now() >= connection->nextRepeat) {
     connection->Key(connection->repeating, true, true);
     connection->nextRepeat = Clock::now() + connection->repeatPeriod;

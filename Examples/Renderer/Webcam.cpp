@@ -18,7 +18,7 @@ int main(int argc, char **argv) try {
     return 1;
   }
 
-  dune::Window window{ "Dune | Webcam", 800, 450 };
+  dune::Window window{ "Dune | Webcam | F to change filter", 800, 450 };
 #ifdef __APPLE__
   dune::Renderer renderer{ window, dune::RendererBackend::Metal };
 #else

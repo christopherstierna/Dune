@@ -1,6 +1,6 @@
 {
   "name": "dune",
-  "version-semver": "1.0.0",
+  "version-semver": "1.3.0",
   "description": "C++23 application framework for macOS, Windows and Linux",
   "license": "MIT",
   "builtin-baseline": "93b43bed9b476f9a4d0b49137cb3f419073f2dfe",
@@ -15,13 +15,13 @@
       ]
     },
     "audio-vorbis": {
-      "description": "Optional Ogg Vorbis decoding",
+      "description": "Optional Ogg Vorbis decoding and encoding",
       "dependencies": [
         "libvorbis"
       ]
     },
     "audio-opus": {
-      "description": "Optional Ogg Opus decoding",
+      "description": "Optional Ogg Opus decoding and encoding",
       "dependencies": [
         "opusfile"
       ]

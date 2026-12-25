@@ -11,7 +11,9 @@
 // clang-format off
 #include <windows.h>
 // clang-format on
+#include <dshow.h>
 #include <mfapi.h>
+#include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
@@ -93,24 +95,166 @@ CameraDeviceInfo Describe(IMFActivate *source) {
            Attribute(source, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME) };
 }
 
-// One asynchronous read is outstanding at a time. The callback owns its
-// sample until Poll takes it. It never refers back to the reader or Camera.
+CameraPixelFormat Encoding(REFGUID format) {
+  if (format == MFVideoFormat_RGB32 || format == MFVideoFormat_ARGB32) {
+    return CameraPixelFormat::Bgra;
+  }
+  if (format == MFVideoFormat_NV12) {
+    return CameraPixelFormat::Nv12;
+  }
+  if (format == MFVideoFormat_YUY2) {
+    return CameraPixelFormat::Yuyv;
+  }
+  if (format == MFVideoFormat_UYVY) {
+    return CameraPixelFormat::Uyvy;
+  }
+  if (format == MFVideoFormat_MJPG) {
+    return CameraPixelFormat::Mjpeg;
+  }
+  return CameraPixelFormat::Other;
+}
+
+CameraMode DescribeFormat(IMFMediaType *type) {
+  GUID format{};
+  Size2u size{};
+  if (FAILED(type->GetGUID(MF_MT_SUBTYPE, &format)) ||
+      FAILED(MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &size.x, &size.y))) {
+    return {};
+  }
+  UINT32 numerator{}, denominator{};
+  double rate{};
+  if (SUCCEEDED(MFGetAttributeRatio(type, MF_MT_FRAME_RATE, &numerator, &denominator)) && denominator) {
+    rate = static_cast<double>(numerator) / denominator;
+  }
+  return { size, rate, Encoding(format) };
+}
+
+std::expected<std::vector<CameraMode>, Error> Modes(IMFSourceReader *reader,
+                                                    std::vector<DWORD> *indices = nullptr) {
+  std::vector<CameraMode> modes;
+  for (DWORD i = 0; i < 4096; ++i) {
+    ComPtr<IMFMediaType> type;
+    const auto status = reader->GetNativeMediaType(videoStream, i, &type);
+    if (status == MF_E_NO_MORE_TYPES) {
+      return modes;
+    }
+    if (FAILED(status)) {
+      return std::unexpected(Error{ ErrorCode::Platform, "Cannot enumerate native camera modes" });
+    }
+    auto mode = DescribeFormat(type.Get());
+    if (detail::CameraSizeFits(mode.size.x, mode.size.y)) {
+      modes.push_back(mode);
+      if (indices) {
+        indices->push_back(i);
+      }
+    }
+  }
+  return std::unexpected(Error{ ErrorCode::LimitExceeded, "Too many camera modes" });
+}
+
+struct WindowsControl {
+  LONG property;
+  bool processing;
+  bool toggle;
+  const char *unit{ "device" };
+};
+
+WindowsControl Property(CameraControl control) {
+  switch (control) {
+  case CameraControl::AutoFocus:
+    return { CameraControl_Focus, false, true };
+  case CameraControl::Focus:
+    return { CameraControl_Focus, false, false, "mm" };
+  case CameraControl::AutoExposure:
+    return { CameraControl_Exposure, false, true };
+  case CameraControl::Exposure:
+    return { CameraControl_Exposure, false, false, "log2(s)" };
+  case CameraControl::AutoWhiteBalance:
+    return { VideoProcAmp_WhiteBalance, true, true };
+  case CameraControl::WhiteBalance:
+    return { VideoProcAmp_WhiteBalance, true, false, "K" };
+  case CameraControl::Brightness:
+    return { VideoProcAmp_Brightness, true, false };
+  case CameraControl::Contrast:
+    return { VideoProcAmp_Contrast, true, false };
+  case CameraControl::Saturation:
+    return { VideoProcAmp_Saturation, true, false };
+  case CameraControl::Zoom:
+    return { CameraControl_Zoom, false, false, "mm" };
+  }
+  return { -1, false, false };
+}
+
+template <class Interface>
+std::expected<CameraControlInfo, Error> QueryNative(Interface *device, WindowsControl spec) {
+  LONG minimum{}, maximum{}, step{}, original{}, caps{}, value{}, flags{};
+  if (!device || FAILED(device->GetRange(spec.property, &minimum, &maximum, &step, &original, &caps))) {
+    return detail::UnsupportedControl();
+  }
+  if (FAILED(device->Get(spec.property, &value, &flags))) {
+    return std::unexpected(Error{ ErrorCode::Platform, "Cannot read camera control" });
+  }
+  const bool automatic = (flags & CameraControl_Flags_Auto) != 0;
+  const bool manual = (caps & CameraControl_Flags_Manual) != 0;
+  if (spec.toggle) {
+    if (!(caps & CameraControl_Flags_Auto)) {
+      return detail::UnsupportedControl();
+    }
+    return CameraControlInfo{ 0, 1, 1, automatic ? 1. : 0., "switch", manual };
+  }
+  return CameraControlInfo{ static_cast<double>(minimum),
+                            static_cast<double>(maximum),
+                            static_cast<double>(std::max<LONG>(1, step)),
+                            static_cast<double>(value),
+                            spec.unit,
+                            manual && !automatic,
+                            automatic };
+}
+
+template <class Interface>
+std::expected<void, Error> WriteNative(Interface *device, WindowsControl spec, double value) {
+  LONG flags{}, current{};
+  if (!device || FAILED(device->Get(spec.property, &current, &flags))) {
+    return std::unexpected(Error{ ErrorCode::Platform, "Cannot read camera control" });
+  }
+  if (!spec.toggle && (flags & CameraControl_Flags_Auto)) {
+    return std::unexpected(Error{ ErrorCode::InvalidState, "Disable the automatic mode first" });
+  }
+  if (FAILED(device->Set(spec.property, spec.toggle ? current : static_cast<LONG>(value),
+                         spec.toggle && value ? CameraControl_Flags_Auto : CameraControl_Flags_Manual))) {
+    return std::unexpected(Error{ ErrorCode::Platform, "Camera rejected control" });
+  }
+  return {};
+}
+
+// Each completed request occupies one bounded slot until Poll replaces it.
+// The callback never refers back to the source reader or Camera.
 struct Receiver final
     : Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
                                    IMFSourceReaderCallback> {
   std::mutex mutex;
-  bool ready = false;
-  HRESULT status = S_OK;
-  DWORD flags{};
-  ComPtr<IMFSample> sample;
+  detail::CameraQueue<ComPtr<IMFSample>> frames;
+  bool stopped{};
+  bool gap{};
 
   HRESULT STDMETHODCALLTYPE OnReadSample(HRESULT result, DWORD, DWORD streamFlags, LONGLONG,
                                          IMFSample *frame) override {
     std::lock_guard lock{ mutex };
-    status = result;
-    flags = streamFlags;
+    constexpr DWORD end =
+        MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED;
+    if (FAILED(result) || (streamFlags & end)) {
+      stopped = true;
+      return S_OK;
+    }
+    UINT32 discontinuity{};
+    if (frame) {
+      frame->GetUINT32(MFSampleExtension_Discontinuity, &discontinuity);
+    }
+    const bool reset = gap || discontinuity || (streamFlags & MF_SOURCE_READERF_STREAMTICK);
+    gap = !frame;
+    ComPtr<IMFSample> sample;
     sample = frame;
-    ready = true;
+    frames.Push(std::move(sample), { Clock::now(), 0, true, reset });
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE OnEvent(DWORD, IMFMediaEvent *) override {
@@ -131,16 +275,44 @@ struct BufferLock {
 struct WindowsCamera final : detail::CameraStream {
   MediaRuntime runtime;
   ComPtr<Receiver> receiver = Microsoft::WRL::Make<Receiver>();
+  ComPtr<IAMCameraControl> controls;
+  ComPtr<IAMVideoProcAmp> processing;
   ComPtr<IMFSourceReader> reader;
   Size2u size;
   LONG stride{};
   bool failed = false;
 
+  std::uint64_t Dropped() const noexcept override {
+    std::lock_guard lock{ receiver->mutex };
+    return receiver->frames.dropped;
+  }
+
+  bool Stopped() const {
+    std::lock_guard lock{ receiver->mutex };
+    return failed || receiver->stopped;
+  }
+
+  std::expected<CameraControlInfo, Error> Query(CameraControl control) const override {
+    if (Stopped()) {
+      return std::unexpected(Error{ ErrorCode::DeviceLost, "Camera disconnected or stopped" });
+    }
+    const auto spec = Property(control);
+    if (spec.property < 0) {
+      return detail::UnsupportedControl();
+    }
+    return spec.processing ? QueryNative(processing.Get(), spec) : QueryNative(controls.Get(), spec);
+  }
+  std::expected<void, Error> Write(CameraControl control, double value) override {
+    const auto spec = Property(control);
+    return spec.processing ? WriteNative(processing.Get(), spec, value)
+                           : WriteNative(controls.Get(), spec, value);
+  }
+
   bool Request() {
     return SUCCEEDED(reader->ReadSample(videoStream, 0, nullptr, nullptr, nullptr, nullptr));
   }
 
-  std::expected<void, Error> Configure(IMFActivate *activation) {
+  std::expected<void, Error> Attach(IMFActivate *activation) {
     ComPtr<IMFAttributes> attributes;
     if (!receiver || FAILED(MFCreateAttributes(&attributes, 2)) ||
         FAILED(attributes->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK, receiver.Get())) ||
@@ -159,6 +331,28 @@ struct WindowsCamera final : detail::CameraStream {
       return std::unexpected(Error{ ErrorCode::Platform, "Could not create camera reader" });
     }
 
+    (void)source.As(&controls);
+    (void)source.As(&processing);
+    return {};
+  }
+
+  std::expected<void, Error> Configure(const CameraConfig &config) {
+    if (detail::HasCameraPreference(config)) {
+      std::vector<DWORD> indices;
+      auto modes = Modes(reader.Get(), &indices);
+      if (!modes) {
+        return std::unexpected(modes.error());
+      }
+      auto choice = detail::ChooseCameraMode(config, *modes);
+      if (!choice) {
+        return std::unexpected(choice.error());
+      }
+      ComPtr<IMFMediaType> native;
+      if (FAILED(reader->GetNativeMediaType(videoStream, indices[choice->index], &native)) ||
+          FAILED(reader->SetCurrentMediaType(videoStream, nullptr, native.Get()))) {
+        return std::unexpected(Error{ ErrorCode::Unsupported, "Camera rejected the requested native mode" });
+      }
+    }
     ComPtr<IMFMediaType> request;
     ComPtr<IMFMediaType> actual;
     GUID format{};
@@ -175,14 +369,29 @@ struct WindowsCamera final : detail::CameraStream {
       return std::unexpected(Error{ ErrorCode::LimitExceeded, "Camera frame exceeds size limits" });
     }
 
+    ComPtr<IMFMediaType> native;
+    if (SUCCEEDED(reader->GetNativeMediaType(videoStream, MF_SOURCE_READER_CURRENT_TYPE_INDEX, &native))) {
+      mode = DescribeFormat(native.Get());
+    }
+    if (!mode.size.x) {
+      mode = DescribeFormat(actual.Get());
+      mode.format = CameraPixelFormat::Other;
+    }
+    if (config.exact && config.size.x && config.size != size) {
+      return std::unexpected(Error{ ErrorCode::Unsupported, "Camera substituted a different output size" });
+    }
     UINT32 encodedStride{};
     if (SUCCEEDED(actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &encodedStride))) {
       stride = static_cast<LONG>(encodedStride);
     } else if (FAILED(MFGetStrideForBitmapInfoHeader(format.Data1, size.x, &stride))) {
       return std::unexpected(Error{ ErrorCode::Unsupported, "Unknown camera row stride" });
     }
+    receiver->frames.capacity = std::max(1u, config.queueFrames);
     if (!Request()) {
       return std::unexpected(Error{ ErrorCode::Platform, "Could not start camera capture" });
+    }
+    while (queueFrames < config.queueFrames && Request()) {
+      ++queueFrames;
     }
     return {};
   }
@@ -191,18 +400,19 @@ struct WindowsCamera final : detail::CameraStream {
     ComPtr<IMFSample> sample;
     {
       std::lock_guard lock{ receiver->mutex };
-      constexpr DWORD stopped =
-          MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED;
-      if (failed || FAILED(receiver->status) || (receiver->flags & stopped)) {
+      if (failed || receiver->stopped) {
         return std::unexpected(Error{ ErrorCode::DeviceLost, "Camera stopped or changed video format" });
       }
-      if (!receiver->ready) {
+      if (!receiver->frames.count) {
         return std::nullopt;
       }
-      receiver->ready = false;
-      sample = std::move(receiver->sample);
+      auto pending = receiver->frames.Pop();
+      stamp = pending.stamp;
+      sample = std::move(pending.frame);
+      if (!sample) {
+        ++receiver->frames.dropped;
+      }
     }
-
     failed = !Request();
     if (failed) {
       return std::unexpected(Error{ ErrorCode::DeviceLost, "Could not request the next camera frame" });
@@ -245,7 +455,8 @@ std::expected<std::vector<CameraDeviceInfo>, Error> CameraDevices() {
   return result;
 }
 
-std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(std::string_view id) {
+namespace {
+std::expected<std::unique_ptr<WindowsCamera>, Error> AttachCamera(std::string_view id) {
   auto camera = std::make_unique<WindowsCamera>();
   Sources sources;
   if (FAILED(camera->runtime.status) || !sources.Load()) {
@@ -258,11 +469,31 @@ std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(s
     }
 
     camera->info = std::move(info);
-    if (auto result = camera->Configure(sources.items[i]); !result) {
+    if (auto result = camera->Attach(sources.items[i]); !result) {
       return std::unexpected(std::move(result.error()));
     }
     return camera;
   }
   return std::unexpected(Error{ ErrorCode::DeviceLost, "Requested camera was not found" });
+}
+} // namespace
+std::expected<std::vector<CameraMode>, Error> detail::ProbeCamera(std::string_view id) {
+  auto camera = AttachCamera(id);
+  if (!camera) {
+    return std::unexpected(camera.error());
+  }
+  return Modes((*camera)->reader.Get());
+}
+
+std::expected<std::unique_ptr<detail::CameraStream>, Error> detail::OpenCamera(std::string_view id,
+                                                                               const CameraConfig &config) {
+  auto camera = AttachCamera(id);
+  if (!camera) {
+    return std::unexpected(camera.error());
+  }
+  if (auto result = (*camera)->Configure(config); !result) {
+    return std::unexpected(result.error());
+  }
+  return std::move(*camera);
 }
 } // namespace dune

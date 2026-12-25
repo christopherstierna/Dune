@@ -7,18 +7,16 @@
 namespace {
 void Clipboard(const dune::EventKey &key) {
   using namespace dune;
-  if (!key.pressed || key.repeated ||
-      !(key.modifiers.Contains(Modifier::Control) || key.modifiers.Contains(Modifier::Super))) {
-    return;
-  }
+  constexpr Shortcut copy{ Key::C, Modifier::Primary };
+  constexpr Shortcut paste{ Key::V, Modifier::Primary };
   constexpr std::string_view sample = "Dune • 砂丘";
-  if (key.keyCode == 'C' || key.keyCode == 'c') {
+  if (copy.Matches(key)) {
     if (auto result = SetClipboardText(sample); !result) {
       std::cerr << result.error().Message() << '\n';
     } else {
       std::cout << "Sent sample text to the clipboard.\n";
     }
-  } else if (key.keyCode == 'V' || key.keyCode == 'v') {
+  } else if (paste.Matches(key)) {
     // Don't print potentially private or untrusted clipboard contents.
     if (auto result = ClipboardText()) {
       std::cout << result->size() << " UTF-8 bytes" << (*result == sample ? " (sample matches)" : "") << '\n';

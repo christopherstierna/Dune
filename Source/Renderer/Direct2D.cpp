@@ -154,6 +154,7 @@ class Direct2D final : public Gpu {
 
 public:
   explicit Direct2D(HWND host);
+  RendererDeviceInfo DeviceInfo() const override;
   ~Direct2D() override {
     // Flip-model swapchains are unique per HWND. Drop the Direct2D views
     // and swapchain before flushing D3D11's deferred destruction queue so
@@ -200,6 +201,31 @@ private:
     return Error{ DeviceLost() ? ErrorCode::DeviceLost : ErrorCode::Platform, error.what() };
   }
 };
+
+RendererDeviceInfo Direct2D::DeviceInfo() const {
+  RendererDeviceInfo info;
+  ComPtr<IDXGIDevice> dxgi;
+  ComPtr<IDXGIAdapter> adapter;
+  if (FAILED(device.As(&dxgi)) || FAILED(dxgi->GetAdapter(adapter.GetAddressOf()))) {
+    return info;
+  }
+  DXGI_ADAPTER_DESC description{};
+  if (SUCCEEDED(adapter->GetDesc(&description))) {
+    info.vendor = VendorName(description.VendorId);
+    char text[512]{};
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, description.Description, -1, text,
+                            static_cast<int>(sizeof(text)), nullptr, nullptr) > 1) {
+      info.name = text;
+    }
+  }
+  LARGE_INTEGER version{};
+  if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)) && version.QuadPart) {
+    info.driverVersion =
+        std::to_string(HIWORD(version.HighPart)) + "." + std::to_string(LOWORD(version.HighPart)) + "." +
+        std::to_string(HIWORD(version.LowPart)) + "." + std::to_string(LOWORD(version.LowPart));
+  }
+  return info;
+}
 
 // Complete device construction first so even a failed window attachment runs
 // the destructor and flushes deferred swapchain destruction before a retry.

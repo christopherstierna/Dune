@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TextEditing.hpp"
+
 #include <array>
 
 #include <Dune/Renderer.hpp>
@@ -30,6 +32,13 @@ struct TextEngine {
   unsigned faceCount{ 1 };
   std::vector<FontAxis> axes;
   std::vector<GlyphMetrics> glyphs;
+  std::string source;
+  mutable std::optional<TextIndices> indices;
+  mutable std::unique_ptr<TextGeometry> geometry;
+
+  const TextIndices &Indices() const;
+  const TextGeometry &Geometry() const;
+  virtual void CollectGeometry(TextGeometry &map) const = 0;
 
   TextEngine(TextFrame bounds, FontMetrics metrics) : bounds(bounds), metrics(metrics) {}
   virtual ~TextEngine() = default;
@@ -138,10 +147,28 @@ struct Batch {
   std::shared_ptr<GpuTexture> source, next;
 };
 
+inline std::optional<std::string> VendorName(unsigned id) {
+  switch (id) {
+  case 0:
+    return std::nullopt;
+  case 0x1002:
+    return "AMD";
+  case 0x106b:
+    return "Apple";
+  case 0x10de:
+    return "NVIDIA";
+  case 0x8086:
+    return "Intel";
+  default:
+    return std::to_string(id);
+  }
+}
+
 class Gpu {
 public:
   using Status = std::expected<void, Error>;
   virtual ~Gpu() = default;
+  virtual RendererDeviceInfo DeviceInfo() const = 0;
   virtual std::shared_ptr<GpuTexture> Upload(const Image &image) = 0;
   virtual Status Update(GpuTexture &texture, const Image &image, Vector2u offset) = 0;
   virtual std::expected<Image, Error> Read(const GpuTexture &texture) = 0;

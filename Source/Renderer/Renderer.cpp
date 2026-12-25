@@ -205,6 +205,8 @@ struct Renderer::Data {
   std::shared_ptr<detail::RendererIdentity> owner = std::make_shared<detail::RendererIdentity>();
   Window *window{};
   RendererCapabilities capabilities;
+  RendererBackend requested{};
+  std::optional<RendererFallback> fallback;
   RenderStatistics statistics{};
   std::shared_ptr<Surface> screen;
   std::shared_ptr<Surface> active;
@@ -233,10 +235,17 @@ struct Renderer::Data {
     if (!ValidSize(size)) {
       throw std::invalid_argument("Invalid renderer dimensions");
     }
-    return detail::SelectBackend(
+    std::optional<RendererFallback> failure;
+    auto result = detail::SelectBackend(
         backend,
         [=](RendererBackend selected) { return std::make_unique<Data>(size, selected, window, format); },
-        [](std::string_view warning) { Logger{}.Write(Severity::Warning, warning); });
+        [&](RendererFallback reason, std::string_view warning) {
+          failure = std::move(reason);
+          Logger{}.Write(Severity::Warning, warning);
+        });
+    result->requested = backend;
+    result->fallback = std::move(failure);
+    return result;
   }
 
   Data(Size2u size, RendererBackend backend, Window *window, PixelFormat format)
@@ -250,7 +259,7 @@ struct Renderer::Data {
 #elif defined(_WIN32) || defined(DUNE_RENDERER_X11) || defined(DUNE_RENDERER_WAYLAND)
         desktop = std::make_unique<detail::Desktop>(window->Handle());
 #else
-        throw std::runtime_error("Software presentation is unavailable on this window backend");
+        throw detail::UnsupportedBackend("Software presentation is unavailable on this window backend");
 #endif
       }
       break;
@@ -259,21 +268,21 @@ struct Renderer::Data {
       gpu = detail::CreateMetal(window ? std::get<AppKitHandle>(window->Handle()).view : nullptr);
       break;
 #else
-      throw std::runtime_error("Metal rendering requires macOS and a compatible GPU");
+      throw detail::UnsupportedBackend("Metal rendering requires macOS and a compatible GPU");
 #endif
     case RendererBackend::Vulkan:
 #ifdef DUNE_RENDERER_VULKAN
       gpu = detail::CreateVulkan(window ? std::optional{ window->Handle() } : std::nullopt);
       break;
 #else
-      throw std::runtime_error("Vulkan rendering requires a build with the Vulkan SDK and glslc");
+      throw detail::UnsupportedBackend("Vulkan rendering requires a build with the Vulkan SDK and glslc");
 #endif
     case RendererBackend::Direct2D:
 #ifdef _WIN32
       gpu = detail::CreateDirect2D(window ? std::get<Win32Handle>(window->Handle()).window : nullptr);
       break;
 #else
-      throw std::runtime_error("Direct2D rendering requires Windows and a D3D11 GPU");
+      throw detail::UnsupportedBackend("Direct2D rendering requires Windows and a D3D11 GPU");
 #endif
     default:
       throw std::invalid_argument("Unknown rendering backend");
@@ -445,6 +454,31 @@ std::vector<RendererBackend> Renderer::AvailableBackends() {
     }
   }
   return result;
+}
+
+std::expected<RendererDiagnostics, Error> Renderer::ProbeBackend(RendererBackend backend) {
+  auto renderer = TryCreate(Size2u{ 1, 1 }, backend);
+  if (!renderer) {
+    return std::unexpected(renderer.error());
+  }
+  return renderer->Diagnostics();
+}
+
+std::expected<Renderer, Error> Renderer::TryCreate(Size2u size, RendererBackend backend, PixelFormat format) {
+  return detail::TryInitialize([&] { return Renderer{ size, backend, format }; });
+}
+
+std::expected<Renderer, Error> Renderer::TryCreate(Window &window, RendererBackend backend,
+                                                   PixelFormat format) {
+  if (!window.IsOpen()) {
+    return std::unexpected(Error{ ErrorCode::InvalidState, "Renderer needs a live window" });
+  }
+  return detail::TryInitialize([&] { return Renderer{ window, backend, format }; });
+}
+
+RendererDiagnostics Renderer::Diagnostics() const {
+  return { data->requested, data->capabilities.backend, data->window != nullptr,
+           data->gpu ? data->gpu->DeviceInfo() : RendererDeviceInfo{}, data->fallback };
 }
 
 Renderer::Renderer(Size2u size, RendererBackend backend, PixelFormat format)

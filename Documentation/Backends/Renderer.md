@@ -6,6 +6,7 @@ See the [renderer guide](../Modules/Renderer.md) for coordinates, ownership and 
 | --- | --- | --- | --- | --- |
 | [Runtime discovery](../Modules/Renderer.md#choosing-a-backend) | Always available | Tested on macOS | Source only | Tested on macOS |
 | [Auto selection](../Modules/Renderer.md#choosing-a-backend) | Fallback tested offscreen on macOS | Preferred on macOS, tested | Preferred on Windows, unverified | Preferred on Linux, unverified |
+| [Device diagnostics](../Modules/Renderer.md#diagnose-initialization) | Empty metadata and fallback tested on macOS | Apple M5 name and vendor tested offscreen, no driver field | DXGI adapter name, vendor and [driver version](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiadapter-checkinterfacesupport) where available, unverified | Apple M5 name, vendor and raw driver version tested offscreen on macOS |
 | Offscreen rendering | Tested on macOS | Tested | Source only | Tested on macOS |
 | Window presentation | AppKit smoke tested. Win32, X11 and Wayland code unverified on target. | AppKit smoke tested | Source only | Tested on macOS |
 | RGBA8 and [13 blend modes](../Modules/Renderer.md#blend-modes), including coverage-aware masks | Tested | Tested | Source only | Tested on macOS |
@@ -48,13 +49,27 @@ A transfer or presentation error includes the native diagnostic. Pump events aft
 | stb_image | Required automatically by Renderer on Windows and Linux. See [package discovery](../Guides/Build.md#automatic-backend-selection). | PNG, JPEG, BMP, TGA, GIF and HDR converted to RGBA8. No ICC conversion. `stb_image_write.h` beside `stb_image.h` enables PNG export. The pinned headers passed the portable suite on macOS. On GCC and non-MSVC Clang, [the stb translation unit](../../Source/Renderer/Stb.cpp) uses `-fwrapv` for the integer JPEG transform. Malformed files can produce garbage pixels. Native Windows and Linux tests pending. |
 | [WebP](../../Source/Renderer/WebP.cpp) | Optional libwebp and libwebpdemux on all platforms | Still images and the first composited animation frame. Exact lossless export preserves hidden RGB. CMake and pkg-config detection passed on macOS. |
 | [QOI](../../Source/Renderer/Qoi.cpp) | Portable file output and file, stream and memory import | macOS tests covered [all six chunk types](../../Tests/Fixtures/Images.md), linear RGB conversion, bounds, malformed streams and lossless RGBA round trips. Windows and Linux execution pending. |
-| CoreText | macOS SDK | Tested mixed scripts, UTF-16 hit testing, TTF, OTF, TTC face selection, variable weights, glyph metrics, atlas reuse, outlines and shadows. |
-| [DirectWrite](../../Source/Renderer/DirectWrite.cpp) | Current Windows SDK | Installed families, [private memory font loader](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwriteinmemoryfontfileloader-createinmemoryfontfilereference) via IDWriteFactory5, axes via IDWriteTextLayout4, shaped run visitor and single-tint WIC glyphs. Native tests pending. |
-| [Pango](../../Source/Renderer/Pango.cpp) | Optional Linux PangoCairo and PangoFT2 ≥ 1.50, HarfBuzz ≥ 2.6, Fontconfig | Alternate macOS build tested the FreeType backend with private font files, variables, metrics, atlas, bidi, alignment and rasterization. Linux memfd and native font matching pending. |
+| CoreText | macOS SDK | Tested mixed scripts, UTF-16 hit testing, UTF-8 editing geometry, TTF, OTF, TTC face selection, variable weights, glyph metrics, atlas reuse, outlines and shadows. |
+| [DirectWrite](../../Source/Renderer/DirectWrite.cpp) | Current Windows SDK | Installed families, [private memory font loader](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwriteinmemoryfontfileloader-createinmemoryfontfilereference) via IDWriteFactory5, axes via IDWriteTextLayout4, shaped run visitor, cluster-based editing and single-tint WIC glyphs. Native tests pending. |
+| [Pango](../../Source/Renderer/Pango.cpp) | Optional Linux PangoCairo and PangoFT2 ≥ 1.50, HarfBuzz ≥ 2.6, Fontconfig | Alternate macOS build tested the FreeType backend with private font files, variables, metrics, atlas, bidi, editing geometry, alignment and rasterization. Linux memfd and native font matching pending. |
+
+[Text editing geometry](../Modules/Renderer.md#editing-geometry) combines Core grapheme boundaries with visual positions from the native engine. [CoreText](../../Source/Renderer/AppKit.mm) enumerates logical caret edges, [Pango](../../Source/Renderer/Pango.cpp) walks character extents with run direction and [DirectWrite](../../Source/Renderer/DirectWrite.cpp) queries cluster hit-test metrics and per-line baselines. When a ligature supplies only one advance, the [shared geometry code](../../Source/Renderer/TextEditing.cpp) subdivides it between grapheme boundaries. A private zero-width marker supplies otherwise missing empty lines on engines that need it. Its glyphs and indices stay outside the public document. [TextEditing](../../Tests/TextEditing.cpp) passed on macOS with CoreText and a separate Pango build. Repeat the checks with native Linux fonts and DirectWrite.
 
 On Linux an anonymous descriptor under `/proc/self/fd` provides the file interface required by an isolated Fontconfig map. The layout keeps the descriptor open. No user font is installed or registered globally. The macOS validation path uses an anonymous temporary file under `/dev/fd`. Pango and DirectWrite rasterize single-tint coverage. CoreText uses the native paragraph colors. All atlases use white alpha masks.
 
 Without a suitable codec or text backend the corresponding operation reports `ErrorCode::Unsupported`. No codec, font or window is initialized to create and modify an ordinary CPU image.
+
+## CPU image processing
+
+All drawing backends share [Image operations](../../Source/Renderer/ImageProcessing.cpp). The [photo example](../../Examples/Renderer/Photo.cpp) needs no GPU, window or camera. The [webcam preview](../../Examples/Renderer/Webcam.hpp) uses the same filters before uploading each frame. See [CPU image processing](../Modules/Renderer.md#cpu-image-processing) for edge, alpha and color rules.
+
+| Operation | Implementation and limits |
+| --- | --- |
+| Crop, flip, resize and rotate | Pixel copies retain hidden RGB. Linear sampling blends premultiplied colors in linear light. Resize clamps edges. Rotation samples transparent black outside the source. |
+| Grayscale, brightness, contrast, gamma and histogram | Grayscale uses linear luminance. Adjustments use straight sRGB channels. Histograms include hidden RGB and count alpha separately. |
+| Convolution and sharpening | Clamp edges, account for neighbor opacity and preserve center alpha. Require finite weights and odd kernel dimensions up to 15 × 15. |
+
+Image-producing edits validate default image limits and return independent storage. Scratch space is constant. [ImageProcessing](../../Tests/ImageProcessing.cpp) and [Webcam](../../Tests/Webcam.cpp) passed with synthetic inputs on macOS. A high-resolution live feed can drop frames when conversion or filtering outruns the frame budget.
 
 ## Webcam and font selection
 
@@ -62,9 +77,19 @@ These [camera](../Modules/Camera.md) and [font](../Modules/Renderer.md#system-fo
 
 | Host | Video frames | System fonts | Verification |
 | --- | --- | --- | --- |
-| macOS | [AVFoundation](../../Source/Renderer/CameraApple.mm), BGRA | CoreText catalog and AppKit dialog | 1920 × 1080 capture, [live Metal preview](../../Examples/Renderer/Webcam.cpp), synthetic frames, installed faces and live dialog tested on Apple silicon. Denial and hot unplug pending. |
+| macOS | [AVFoundation](../../Source/Renderer/CameraApple.mm), BGRA | CoreText catalog and AppKit dialog | Before 1.3, a camera delivered a 1920 × 1080 image and [live Metal preview](../../Examples/Renderer/Webcam.cpp) on Apple silicon. Installed faces and the font dialog were also tested. Physical 1.3 capture checks remain open. |
 | Windows | [Media Foundation](../../Source/Renderer/CameraWindows.cpp), RGB32 | DirectWrite catalog and Win32 dialog | Native build and runtime pending. |
 | Linux X11 and Wayland | [V4L2](../../Source/Renderer/CameraLinux.cpp), progressive YUYV or MJPEG | Pango discovery and programmatic selection. No native dialog. | Pango tested on macOS. Linux devices and desktop packages pending. |
+
+[Camera mode negotiation](../Modules/Camera.md#choose-a-mode) distinguishes the requested native encoding from the converted, top-down RGBA8 image. Exact requests reject substitutions. Queue depth is a preference. Query the actual depth and [capture timing](../Modules/Camera.md#capture-time-and-loss) on the stream. An unavailable [control](../Modules/Camera.md#camera-controls) returns `Unsupported`.
+
+| Adapter | Buffering and timing | Control limits |
+| --- | --- | --- |
+| AVFoundation | Retains the newest BGRA buffer by default. Counts evictions and late-frame notices. Uses the session clock on macOS 12.3 or later when available, otherwise callback arrival. | Offers automatic and locked focus, exposure and white balance where both states are available. Other numeric controls are unavailable through this adapter. |
+| Media Foundation | Queues asynchronous reads, one by default. Uses arrival estimates. A stream tick signals a gap and a format change requires reopening. | Requires the selected source to expose camera control or video processing interfaces. Native mode probes may open the source. |
+| V4L2 | Requests four mapped buffers by default. Tracks sequence gaps and uses monotonic timestamps when available, otherwise dequeue time. Stepwise mode lists show representative values. | Requires single-plane streaming and device access. Driver control flags can make a setting inactive, automatic or read-only. |
+
+[Camera](../../Tests/Camera.cpp) and [CameraDevices](../../Tests/CameraDevices.cpp) passed on macOS with simulated streams and snapshots. A separate probe used synthetic AVFoundation sample buffers. Media Foundation and V4L2 probes used substitute interfaces on macOS. Repeat the [native checks](../Development/Verification.md#webcam-capture) with actual devices before drawing conclusions about permissions, format negotiation, control restoration or unplug behavior.
 
 ## Verification
 
@@ -74,7 +99,7 @@ A headless software build requires only the normal Dune platform development too
 cmake -S . -B Build/RendererChecks -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DDUNE_RENDERER=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_EXAMPLES=ON
 cmake --build Build/RendererChecks
-ctest --test-dir Build/RendererChecks --output-on-failure -R '^(Renderer|Camera|SystemFonts)$'
+ctest --test-dir Build/RendererChecks --output-on-failure -R '^(Renderer|Camera|CameraDevices|ImageProcessing|Webcam|SystemFonts|TextEditing)$'
 Build/RendererChecks/Examples/DuneRendererFont --list
 Build/RendererChecks/Examples/DuneRendererTextureSampling Build/RendererChecks/Sheet.qoi
 ```

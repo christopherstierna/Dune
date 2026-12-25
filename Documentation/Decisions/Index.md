@@ -173,3 +173,65 @@ Both features belong to Renderer because `Image` and `TextStyle` already live th
 Keep Software as the default for both constructors so existing CPU work stays independent of hardware. Only [Auto](../Modules/Renderer.md#choosing-a-backend) permits a retry. Validate the public arguments first, then construct the platform renderer for the actual target. On a backend initialization failure, release the entire attempt before reporting the reason and starting a fresh software renderer. This preserves window ownership and a single concrete renderer identity. A later device loss still requires explicit recovery.
 
 [Discovery](../../Source/Renderer/Renderer.cpp) checks GPU initialization with a small offscreen target. This costs a device setup per probe and avoids requiring a window or keeping a global device cache. A window may impose additional swapchain and queue requirements. Automatic construction skips the discovery pass to avoid duplicate work. [Selection tests](../../Tests/BackendSelection.cpp) exercise failure paths without hardware.
+
+## 025 · Window events and desktop ownership
+
+[Portable keys](../Modules/EventLoop.md) travel with the original native codes. Derive a logical key from the active layout, a physical key from the keyboard position and text from the native text input path. Store the press until release by scan code, including across layout changes. The primary shortcut modifier aliases the platform convention. Event replay needs no display.
+
+The shared FIFO stays on the UI thread. A worker only changes the atomic wake state and interrupts a native timed wait. Arming before the final deadline check avoids losing an early signal. Legacy polls and waits only return events. [Redraw requests](../../Source/Window/Window.cpp) coalesce per ID, with a native pump opportunity on delivery to keep repeated redraws responsive. Controller sampling, key repeat and pending transfers can shorten a wait.
+
+[Transient parents](../../Source/Window/Management.cpp) form an acyclic graph of stable peers. Detach both directions before releasing a native window, especially where native teardown would destroy owned windows. Keep observed state separate from asynchronous commands. Saved placement uses logical client dimensions and a monitor-relative origin. Unsupported positioning stays explicit on Wayland. [Dialogs](../Backends/Window.md#native-dialogs) live in Window and return owned paths. The optional Linux GIO integration uses a private bus connection and context so it can observe a portal reply without dispatching the host application's main loop.
+
+## 026 · Host services and file publication
+
+[Core](../Modules/Core.md) can inspect standard locations and the host without creating directories or connecting to a display. Backend identity belongs to Window. The renderer holds its own initialization diagnostics and optional device fields. Auto retains the failure in diagnostics and releases GPU resources before constructing the Software renderer. Explicit requests remain strict, and successful offscreen probes make no presentation claim.
+
+The [file implementation](../../Source/Core/File.cpp) checks both the size hint and the bytes delivered by the stream. Text preserves bytes after UTF-8 validation. Atomic writes close an exclusive temporary sibling before replacement. Failure never triggers a direct write. This protects the previous directory entry during an ordinary failed save. It does not preserve old file metadata or guarantee recovery after power loss.
+
+## 027 · Bounded data formats
+
+Use one [DataFormats target](../../CMake/DataFormats.cmake) and separate compile-time choices for each codec. The built-in implementations use C++23 with no additional parser packages. An omitted codec retains its API and reports `Unsupported`. A document tree represents typed settings and TOML temporal literals. A separate [table reader](../../Source/DataFormats/Table.cpp) preserves strings and can transfer a row into an application callback without retaining previous records.
+
+A byte cap alone permits large container overhead from many empty fields or tiny values. Pair it with per-document depth and value budgets, and per-table field, record and count budgets. Validate representation on output as well as input. The supported [YAML configuration subset](../Modules/DataFormats.md#yaml-configuration-subset) rejects references, directives and tags. Writers normalize formatting. Test the boundaries in isolation, including the [round-trip fuzzer](../../Tests/FuzzDataFormats.cpp).
+
+## 028 · Markdown reference in the checkout
+
+The [developer guide](../README.md) connects runnable tasks to public declarations. [Reference.py](../Development/Reference.py) uses the Clang syntax tree to select public declarations, source ranges for signatures and adjacent Doxygen comments for contracts. The checked-in [index](../Reference/README.md) includes overloads under one heading and members under their owner. This keeps lookup available without local documentation tools. Regenerate after public header changes and run [reference checks](../Development/Verification.md#markdown-reference).
+
+## 029 · Editing and layout
+
+[TextBuffer](../Modules/TextBuffer.md) keeps the original UTF-8 bytes. An editable position must fall on an extended grapheme boundary. [Generated Unicode properties](../Development/ThirdPartyNotices.md#unicode-data) give Core the same boundaries on each host without a runtime ICU dependency. Word steps use a documented locale-independent convention. A replacement stores the removed and inserted bytes and selection endpoints within the history budget.
+
+[TextInput](../Modules/Window.md#editing-text) owns the current composition preview and translates editing commands on the UI thread. A successful paste makes one edit. The application owns focus, the document and its revision. Renderer needs neither a clipboard nor a live window to shape a document. [TextLayout](../Modules/Renderer.md#editing-geometry) keeps the existing UTF-16 operations and adds UTF-8 offsets with upstream affinity for visual caret movement. The [editor](../../Examples/Renderer/Editor.cpp) caches the layout until its text, wrap width or scale changes.
+
+## 030 · Elapsed time and simulation
+
+[Simulation and timers](../Modules/Core.md#fixed-step-simulation) accept explicit intervals. A caller can replay the same timeline independently of the clock and the rendering loop. The accumulator applies the time scale, clamps elapsed time and bounds the number of steps. It reports discarded time and keeps a fractional step for interpolation. Pause discards incoming intervals. A repeating timer reports the number of elapsed periods without calling user code.
+
+Keep frame statistics separate from pacing. The rolling sample window has a fixed capacity. A percentile query copies the samples so selection cannot change eviction order. [Timing tests](../../Tests/Timing.cpp) require no wall clock or sleeping.
+
+## 031 · Client hit tests and pointer motion
+
+The stable peer owns the [hit test](../Modules/Window.md#custom-window-hit-testing) so a native press can start an interactive move or resize synchronously. Logical coordinates keep the callback independent of the screen scale. Fixed-size windows ignore resize results. Missing callbacks, recursion and exceptions fall back to ordinary input. The [desktop backend](../Backends/Window.md#custom-window-hit-testing) retains control of its native decorations. AppKit checks the client region at window dispatch before the system can consume a corner press. On Wayland a deferred event-loop response could lose the serial required by the compositor.
+
+[Cursor style](../Backends/Window.md#extended-cursor-styles), hit testing and pointer constraints are independent. Relative motion can dissociate the mouse on AppKit. Confinement keeps the system pointer associated and uses absolute event positions. Only an out-of-bounds pointer needs a correction. Compute deltas between bounded positions and rebase on a correction or geometry change. The [desktop tests](../../Tests/Desktop.cpp) cover scale, overshoot, reversal, edge anchoring and size constraints.
+
+## 032 · Capture timing and recovery
+
+Core's [CaptureStamp](../Reference/Core/Time.md#capturestamp) identifies one camera frame or the first frame of an audio block. Convert native times to the monotonic clock when possible and mark arrival estimates. Frame sequence numbers reflect known losses within one stream. Signal discontinuities so a client can forget stale matches. Only the [synchronization example](../../Examples/Media/Sync.cpp) needs both capture modules.
+
+The [audio queue](../../Source/Audio/CaptureQueue.hpp) preallocates samples and block descriptors. A single callback publishes what fits and counts the remaining frames as overruns. A partial read copies the descriptor before returning space, then advances the first frame time and sequence on the next read. File access and recovery stay on control threads.
+
+[Device monitors](../Modules/Devices.md) compare successful snapshots on demand. This keeps detection independent of the UI event loop. Applications choose the polling interval and may miss transient changes. Explicit audio choices and open cameras retain the selected identifier for recovery. Only default audio selection resolves a fresh default on reopen. A replacement must start successfully before the previous stream is released, so exclusive drivers may require a separate close and open.
+
+## 033 · Bounded audio export
+
+The [WAVE writer](../../Source/Audio/WaveWriter.hpp) checks frame alignment, sample validity and the final padded RIFF extent before appending. Conversion uses fixed scratch storage. Callers must [finalize](../Modules/AudioWriter.md#stream-a-wave-file) to report seek, header and close failures. Direct writes allow recordings much longer than the in-memory queue, but a failed save can leave an incomplete destination.
+
+[Encoder discovery](../../CMake/AudioCodecs.cmake) is independent of import. WAVE and 16-bit stereo FLAC work without new packages. The [FLAC writer](../../Source/Audio/Encode.cpp) uses constant and verbatim subframes, trading compression on varying signals for bounded memory and a small implementation. The [Ogg writer](../../Source/Audio/OggWriter.cpp) uses optional encoder and container packages.
+
+## 034 · Camera configuration and CPU images
+
+[Camera modes](../Modules/Camera.md#choose-a-mode) describe the native stream. A driver can substitute a format while opening, so verify the negotiated mode for an exact request. Queue depth remains a preference. Read [controls](../Modules/Camera.md#camera-controls) from the selected device and query again after changing automatic mode. A camera sample always owns its converted image independently of the capture buffers.
+
+Implement [image processing](../Modules/Renderer.md#cpu-image-processing) on CPU pixels so the same edits work in headless tools and live previews. Preserve the source. Check output dimensions and kernel sizes before allocating. Interpolate premultiplied linear-light samples to avoid leaking colors through transparent edges. Convolution keeps the center opacity. [Reference tests](../../Tests/ImageProcessing.cpp) cover the edges and exact byte-preserving transforms.

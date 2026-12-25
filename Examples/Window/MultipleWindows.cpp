@@ -2,6 +2,7 @@
 #include <array>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <vector>
 
 #include <Dune/Window.hpp>
@@ -54,9 +55,61 @@ int main() try {
     }
   }
 
+  std::map<dune::WindowId, dune::WindowPlacement> saved;
+  for (auto &window : windows) {
+    const auto caps = window.Capabilities();
+    if (caps.placement) {
+      if (auto snapshot = window.Placement()) {
+        saved.emplace(window.Id(), *snapshot);
+      } else {
+        std::cerr << snapshot.error().Message() << '\n';
+      }
+    }
+  }
+  std::cout << "C centers, P restores starting placement, A constrains resize to 4:3, "
+               "U releases it. T toggles the second window's parent.\n";
   while (auto event = dune::WaitEvent()) {
     if (event.IsType<dune::EventQuit>()) {
       break;
+    }
+    if (const auto *key = event.GetIf<dune::EventKey>(); key && key->pressed && !key->repeated) {
+      using dune::Key;
+      const auto report = [](const auto &result) {
+        if (!result) {
+          std::cerr << result.error().Message() << '\n';
+        }
+      };
+      if (key->key == Key::T && windows.size() == 2 && windows.back().Capabilities().parent) {
+        auto &child = windows.back();
+        report(child.SetParent(child.Parent() ? nullptr : &windows.front()));
+      }
+      for (auto &window : windows) {
+        if (window.Id() != event.Window()) {
+          continue;
+        }
+        const auto caps = window.Capabilities();
+        if (key->key == Key::C && caps.position && caps.monitors) {
+          auto monitors = dune::Monitors();
+          if (monitors && !monitors->empty()) {
+            report(window.Center(monitors->front()));
+          } else {
+            report(monitors);
+          }
+        } else if (key->key == Key::P && caps.placement && saved.contains(window.Id())) {
+          report(window.RestorePlacement(saved.at(window.Id())));
+        } else if (key->key == Key::A && caps.aspectRatio) {
+          report(window.SetAspectRatio(dune::Size2u{ 4, 3 }));
+        } else if (key->key == Key::U && caps.aspectRatio) {
+          report(window.SetAspectRatio(std::nullopt));
+        }
+      }
+    }
+    if (event.IsType<dune::EventFocus>() || event.IsType<dune::EventWindowRestored>()) {
+      for (const auto &window : windows) {
+        const auto state = window.State();
+        std::cout << window.Id() << (state.focused ? " focused" : " unfocused")
+                  << (state.maximized.value_or(false) ? " maximized" : "") << '\n';
+      }
     }
     if (auto text = event.GetIf<dune::EventText>(); text && text->text == "f") {
       for (auto &window : windows) {

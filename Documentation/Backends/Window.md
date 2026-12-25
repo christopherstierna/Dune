@@ -5,6 +5,14 @@ The table describes source implementations. It does not certify target runtime b
 | Facility | AppKit | Win32 | X11 | Wayland |
 | --- | --- | --- | --- | --- |
 | Native owner, multiple IDs and close requests | Yes | Yes | Yes | Yes |
+| Logical and physical keys | Layout characters and virtual keys | Virtual keys and extended scans | XKB symbols and names | xkbcommon symbols and names |
+| [Timed wait and wake](../Modules/EventLoop.md) | Posted event | Message wait and event handle | Poll and wake pipe | Poll and wake pipe |
+| Exposure · minimize/restore | View exposure and miniaturization | Paint and size notifications | Expose and WM_STATE | New surface buffer · no minimize observation |
+| [Native dialogs](#native-dialogs) | AppKit panels | Common Item Dialog | Optional portal | Optional portal |
+| State observations | Key, shown, miniaturized, zoomed | Focus, visible, iconic, zoomed | Focus, map state, WM_STATE, EWMH maximize | Keyboard focus and configured maximize |
+| [Placement](../Modules/Window.md#observe-and-restore-windows) | Desktop points | DPI-aware client size | Requires RandR, manager controls frame | Unavailable |
+| Interactive aspect ratio | Content ratio | WM_SIZING | WM normal hints | Floating configurations |
+| Transient parent | Child window | Owned top-level HWND | WM_TRANSIENT_FOR | Generated xdg-shell bindings |
 | Size requests and constraints | Yes | Yes | WM hints | Compositor negotiation |
 | Absolute position and hide/show | Yes | Yes | WM requests | Unavailable |
 | Desktop fullscreen | Native Space | Borderless monitor | EWMH when advertised | libdecor |
@@ -17,12 +25,15 @@ The table describes source implementations. It does not certify target runtime b
 | Clipboard text | Yes | Yes | CLIPBOARD selection | Data device, focus required |
 | Incoming file drops | Yes | Yes | Xdnd 3–5, local URIs | Data device, local URIs |
 | Text input | UTF-8 and basic pre-edit | UTF-8 and IMM32 pre-edit | XIM callbacks or basic fallback | xkbcommon and optional text-input-v3 |
+| [IME candidate positioning](#ime-candidate-positioning) | NSTextInputClient screen rectangle | IMM32 exclusion rectangle | XIM spot if accepted | Optional text-input-v3 |
 | Standard and hidden cursors | Yes | Yes | Yes | Depends on cursor theme |
+| [Extended cursor styles](#extended-cursor-styles) | NSCursor and built-in images | System cursors and built-in hands | Cursor font, hands require XRender | Available theme names |
 | Custom cursor | Yes | Owned Win32 cursor | Optional XRender ARGB32 | Shared memory |
 | Per-window icon | Unavailable | Small and large icon slots | EWMH when advertised | Optional xdg-toplevel-icon-v1 |
 | Runtime decorations | NSWindow style | Windowed style | Motif hint | libdecor visibility |
+| [Custom window hit testing](#custom-window-hit-testing) | Native title drag, Dune edge tracking | WM_NCHITTEST | EWMH moveresize when advertised | Generated xdg-shell bindings |
 | Relative motion mode | Core Graphics | Recenter with ClipCursor | Recenter with XGrabPointer | Optional lock and relative pointer protocols |
-| Cursor confinement | Core Graphics warps | ClipCursor | XGrabPointer | Optional pointer constraints protocol |
+| [Cursor confinement](#pointer-control-and-decorations) | System motion with boundary correction | ClipCursor | XGrabPointer | Optional pointer constraints protocol |
 | Gamepads | GameController | XInput | Optional Linux joystick | Optional Linux joystick |
 | Vibration | Core Haptics | XInput motors | Optional evdev | Optional evdev |
 | Touch | Native APIs | WM_POINTER | Optional XInput 2.2+ | Seat touch capability |
@@ -33,15 +44,30 @@ The table describes source implementations. It does not certify target runtime b
 * [X11.cpp](../../Source/Window/X11.cpp) shares an Xlib display across live windows. Configure a UTF-8 locale and input method in the host for full text input. X11 errors can be asynchronous. The current implementation does not replace the host's Xlib I/O error policy. EWMH behavior depends on the active window manager. [Window opacity](https://specifications.freedesktop.org/wm/latest/ar01s05.html) checks `_NET_SUPPORTED` for `_NET_WM_WINDOW_OPACITY`. The setter writes a 32-bit value and removes the property at full opacity. Blending depends on the compositor.
 * [Wayland.cpp](../../Source/Window/Wayland.cpp) associates a native surface with a libdecor frame. Consult [Wayland notes](Wayland.md) for protocol and compositing constraints. Do not assign a second surface role.
 
+## Native dialogs
+
+[Shared validation](../../Source/Window/Dialog.cpp) runs before constructing native UI. The [AppKit adapter](../../Source/Window/MacDialog.mm) runs an application-modal NSOpenPanel or NSSavePanel and combines extension groups into a single list of allowed content types. The [Windows adapter](../../Source/Window/WindowsDialog.cpp) uses IFileOpenDialog and IFileSaveDialog with the owner's HWND, filesystem-only results and overwrite confirmation for saves. The UI thread must support a single-threaded COM apartment.
+
+The [Linux adapter](../../Source/Window/Portal.cpp) uses a private GIO session bus connection and [XDG Desktop Portal FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html). It subscribes before the request and filters the response by service owner and request path. While the modal request is outstanding, the main thread services native display traffic and leaves Dune events queued for the caller. Directory selection requires interface version 3 or later. An absent service, session bus or GIO build returns `Unsupported`. X11 passes the native XID. Wayland opens an unparented portal dialog because Dune does not export a foreign surface token. The live owner and main-thread rules still apply. The portal may ignore the initial folder and allow other extensions. Treat the results as local paths, check the operation itself and let the desktop handle overwrite interaction.
+
 ## Display discovery
 
-[RandR](https://www.x.org/releases/current/doc/randrproto/randrproto.txt) support requires the [X11 build dependencies](../Guides/Build.md#automatic-backend-selection) and a server providing version 1.3 or later. `Monitors()` reports active outputs on the default X screen, including clones. Bounds use the rotated CRTC frame at scale 1. Advertised modes retain physical dimensions. Rates use pixel clock and scan totals with interlace and double-scan adjustments. The primary flag follows the server. Screen, controller, output and supported resource change notifications invalidate the snapshot. Multiple events may describe the same change.
+[RandR](https://www.x.org/releases/current/doc/randrproto/randrproto.txt) support requires the [X11 build dependencies](../Guides/Build.md#automatic-backend-selection) and a server providing version 1.3 or later. `Monitors()` reports active outputs on the default X screen, including clones. Bounds use the rotated CRTC frame at scale 1. Window placement includes the manager’s `_NET_FRAME_EXTENTS` when available. With missing or invalid extents, placement falls back to the client rectangle. During asynchronous resize, restoration uses the requested client dimensions until a configure arrives. Advertised modes retain physical dimensions. Rates use pixel clock and scan totals with interlace and double-scan adjustments. The primary flag follows the server. Screen, controller, output and supported resource change notifications invalidate the snapshot. Multiple events may describe the same change.
 
 X11 limits a query to 1,024 outputs, 65,535 screen modes, 262,144 mode references in total and 4,096 bytes per name. Unavailable RandR returns `Unsupported`. A topology change during collection can cause a platform error. Retry after the next change. [Wayland output discovery](Wayland.md#output-snapshots) has different bounds and naming rules.
 
+## IME candidate positioning
+
+Give `Window::SetTextInputRect` the caret in logical client coordinates, including the text origin and any scrolling. Update it when the caret, layout or display scale changes. See the [editor example](../../Examples/Renderer/Editor.cpp). Check `Capabilities().textInputRect` and the result of the setter. The input method controls final placement.
+
+* AppKit stores the rectangle in the flipped content view, invalidates the input context's cached coordinates and answers `firstRectForCharacterRange:` in screen space.
+* Win32 scales the rectangle to client pixels and calls `ImmSetCandidateWindow` with `CFS_EXCLUDE`. It reuses the last successful hint at composition start. A missing input context returns `Unsupported`.
+* X11 tries callback pre-edit first, then a positioned XIM style, then basic XIM handling. A live input context permits a positioning request. Dune submits the lower-left point as `XNSpotLocation`. A style that rejects this attribute returns `Unsupported`.
+* [Wayland](Wayland.md#input-and-controls) stores the hint per surface and submits it to the active text-input-v3 object.
+
 ## Text composition on Windows
 
-[Win32](../../Source/Window/Win32.cpp) reads the focused peer's pre-edit string during [WM_IME_COMPOSITION](https://learn.microsoft.com/en-us/windows/win32/intl/wm-ime-composition) using [ImmGetCompositionStringW](https://learn.microsoft.com/en-us/windows/win32/api/imm/nf-imm-immgetcompositionstringw). It limits each UTF-16 read to 64 KiB. Cancellation, composition end, input context deactivation, language change, focus loss and invalid reads clear an active preview. A result can clear the previous preview and start a new one in the same update. Default processing owns candidate UI and forwards commits to `WM_CHAR`. Only that last path emits `EventText`. There is no selection range, candidate list or document editing API.
+[Win32](../../Source/Window/Win32.cpp) reads the focused peer's pre-edit string during [WM_IME_COMPOSITION](https://learn.microsoft.com/en-us/windows/win32/intl/wm-ime-composition) using [ImmGetCompositionStringW](https://learn.microsoft.com/en-us/windows/win32/api/imm/nf-imm-immgetcompositionstringw). It limits each UTF-16 read to 64 KiB. Cancellation, composition end, input context deactivation, language change, focus loss and invalid reads clear an active preview. A result can clear the previous preview and start a new one in the same update. Default processing owns candidate UI and forwards commits to `WM_CHAR`. Only that last path emits `EventText`. [TextInput](../../Include/Dune/Window/TextInput.hpp) keeps this preview separate from the [document](../../Include/Dune/Core/TextBuffer.hpp). The system candidate list and pre-edit selection remain private to the input method.
 
 ## Touch and pen on Windows
 
@@ -91,9 +117,27 @@ See [Wayland data transfers](Wayland.md#clipboard-and-drops) for seat, focus and
 
 [Pixel conversion](../../Source/Window/Pixels.hpp) premultiplies the cursor channels for Win32, XRender and Wayland. A window icon is independent of the application identity. Dune leaves the macOS application icon alone. On [Wayland](Wayland.md#input-and-controls) the optional toplevel icon binding pads rectangular images with transparent pixels.
 
+## Extended cursor styles
+
+Use [`Window::SetCursor`](../../Include/Dune/Window.hpp) for the appearance over the content area. `Cursor::Hand` is a pointing finger. Choose `Grab` for a movable item at rest, `Grabbing` while dragging, or `Move` for a four-way indicator. The two diagonal resize shapes pair opposite corners. Switching shapes leaves drag behavior and pointer constraints unchanged. Check each result since `Capabilities().cursor` alone cannot guarantee a particular shape.
+
+AppKit uses native hands, axis resize and forbidden cursors. It uses [built-in images](../../Source/Window/CursorImage.hpp) for Move, Wait and Help, and for diagonal resizing when the macOS 15 frame resize API is unavailable. Win32 uses built-in images for Grab and Grabbing. X11 needs a working XRender custom cursor path for these two hands. Other visible X11 shapes use the cursor font, including corner glyphs for diagonal resize. [Wayland](Wayland.md#input-and-controls) looks up theme names and returns `Unsupported` for missing shapes.
+
+## Custom window hit testing
+
+Check `Capabilities().hitTest` before installing a main-thread `Window::SetHitTest` callback. Use logical content coordinates and return `HitTest::Client` for controls, `Drag` for a title strip, or a resize edge or corner. Fixed-size windows treat resize results as ordinary content. `HitTestAt` lets the application use the same classification for cursor feedback, as in [CustomFrame](../../Examples/Renderer/CustomFrame.cpp). The peer owns the callback across window moves. Keep captures valid and avoid mutating the window or dispatching events from inside it. Pass an empty callback to remove it.
+
+* AppKit starts a native window drag on a left press. For custom resize areas Dune [tracks the initial frame and screen displacement](../../Source/Window/Pointer.hpp), applying client size limits and a compatible aspect ratio while anchoring the opposite edge.
+* Win32 keeps native nonclient results from `DefWindowProcW`. For client points it maps `WM_NCHITTEST` to caption, edge or corner codes. A maximized window ignores custom resize results.
+* X11 requires the window manager to advertise [`_NET_WM_MOVERESIZE`](https://specifications.freedesktop.org/wm-spec/latest/ar01s04.html). Dune releases the pointer grab and sends the press position, direction and button. If the release reaches Dune before the manager takes over, Dune sends a cancellation.
+* [Wayland](Wayland.md#input-and-controls) passes the original button serial to the compositor. The compositor can decline the operation.
+
+Keep interactive frame controls in ordinary windowed mode with pointer confinement and relative mode off. Native drag and resize handling can consume a button sequence. Use client regions for gestures that require ordinary press and release events.
+
 ## Pointer control and decorations
 
-* AppKit changes session-wide cursor association for the focused owner. Confinement accumulates logical deltas and warps the pointer inside the view while physical motion is dissociated. Pump events continuously. Focus loss and teardown re-associate the cursor. Frame changes preserve the client rectangle, responder, title and size limits. Fullscreen, its transitions and live resize reject decoration changes.
+* AppKit keeps normal system acceleration during confinement. It clamps absolute client positions and derives deltas from consecutive bounded positions. Backing scale sets the last reachable point at the right and bottom edges. Dune warps the system cursor only when it leaves the client, then resets the delta origin. Moving or resizing the window also resets the origin. Keep dispatching events because the correction runs on the main thread. Fast movement may briefly cross an edge between checks. Only relative mode dissociates the system cursor. Focus loss and teardown release either mode.
+* AppKit frame changes preserve the client rectangle, responder, title and size limits. Fullscreen, its transitions and live resize reject decoration changes.
 * Win32 clips to the visible client bounds. It requires a visible, focused foreground window and checks for competing desktop clips. There is no native ownership token to distinguish another identical clip. Menus, interactive moves, sizing and capture transfers can release a clip. Resizable undecorated windows keep a resize border. Restore minimized, maximized or fullscreen windows before changing the frame.
 * X11 requires a viewable window with explicit keyboard focus. Dune owns the pointer grab on its Xlib connection. Avoid competing grabs on the borrowed display. `_MOTIF_WM_HINTS` requests decoration changes and may be ignored.
 * Win32 and X11 recenter the OS pointer inside the visible client area in relative mode. Both need at least 3 × 3 visible pixels for this mode. Deltas are accelerated logical motion. Events can coalesce and fast motion can stop at an edge between pumps. No raw device registration is changed.

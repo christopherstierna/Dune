@@ -13,15 +13,28 @@ ctest --preset all
 cmake -P Tests/Matrix.cmake
 ```
 
-[Matrix.cmake](../../Tests/Matrix.cmake) runs Core/Window, Math, Renderer, Audio, all modules, shared Release, Debug ASan+UBSan and Debug TSan. The final two presets require Clang or GCC sanitizer runtimes. Run individual supported presets on other toolchains. Separate ASan and TSan. A sanitizer run observes only the paths exercised. The headless tests never require a desktop, GPU or physical endpoint. Headless construction does not eliminate the *build-time* platform SDK requirement.
+[Matrix.cmake](../../Tests/Matrix.cmake) runs Core/Window, Math, Renderer, Audio, DataFormats, all modules, shared Release, Debug ASan+UBSan and Debug TSan. The final two presets require Clang or GCC sanitizer runtimes. Run individual supported presets on other toolchains. Separate ASan and TSan. A sanitizer run observes only the paths exercised. The headless tests never require a desktop, GPU or physical endpoint. Headless construction does not eliminate the *build-time* platform SDK requirement.
 
-For the [module dependency handoff](Roadmap.md#module-dependency-handoff), use separate build trees for each provisioned package set. Run `ctest --preset renderer -R '^Renderer$'` with stb and `ctest --preset audio -R '^Audio(Codecs)?$'` with miniaudio after building the corresponding presets. These tests read the [image](../../Tests/Fixtures/Images.md) and [audio](../../Tests/Fixtures/Audio.md) fixtures directly from the source tree. On Linux repeat each preset with `cmake --fresh --preset <name> -DDUNE_WINDOW_BACKEND=Wayland` after checking X11. Supply any package paths again on fresh configuration. On MSVC run the first six presets individually.
+For the [module dependency handoff](Roadmap.md#module-dependency-handoff), use separate build trees for each provisioned package set. Run `ctest --preset renderer -R '^Renderer$'` with stb and `ctest --preset audio -R '^Audio(Codecs)?$'` with miniaudio after building the corresponding presets. These tests read the [image](../../Tests/Fixtures/Images.md) and [audio](../../Tests/Fixtures/Audio.md) fixtures directly from the source tree. On Linux repeat each preset with `cmake --fresh --preset <name> -DDUNE_WINDOW_BACKEND=Wayland` after checking X11. Supply any package paths again on fresh configuration. On MSVC run the first seven presets individually.
 
 AudioCodecs decodes [compressed pulse fixtures](../../Tests/Fixtures/Audio.md) without opening a device. Vorbis and Opus need the [corresponding decoders](../Modules/Audio.md#file-and-device-backends). On macOS, a restricted process can fail conversion to floating-point PCM when system codec services are inaccessible. Rerun with codec access before recording a pass. To isolate PCM and mixer behavior use `ctest --preset audio -R '^Audio$'`.
 
+### Isolate data formats
+
+The `formats` preset exercises [document and table I/O](../Modules/DataFormats.md) with Math, Renderer and Audio off. The `core` preset excludes DataFormats. Each reader can be omitted from the library. For a JSON-only build run
+
+```sh
+cmake --preset formats -B Build/JsonOnly -DDUNE_DATA_YAML=OFF -DDUNE_DATA_TOML=OFF -DDUNE_DATA_CSV=OFF
+cmake --build Build/JsonOnly --target DataFormatsTest DuneDataFormatsSettings
+ctest --test-dir Build/JsonOnly -R '^DataFormats$' --output-on-failure
+Build/JsonOnly/Examples/DuneDataFormatsSettings
+```
+
+Repeat in fresh directories for each of the other three switches and for all four off, including `-DDUNE_DATA_JSON=OFF` in those configurations. The [test](../../Tests/DataFormats.cpp) checks `Unsupported` for disabled codecs. Confirm the settings example can run with only the enabled codecs.
+
 ### Development controls
 
-The standard CMake options panel lists the three [modules](../Guides/Build.md#standard-build). Advanced settings are for development. The presets above enable `DUNE_BUILD_TESTS` and `DUNE_BUILD_EXAMPLES`. `DUNE_TEST_LIVE` adds desktop and device checks to a test build. `DUNE_BUILD_FUZZERS` and `DUNE_SANITIZER` control [instrumented builds](#import-fuzzing). All are disabled by default.
+The standard CMake options panel lists the four optional [modules](../Guides/Build.md#standard-build). Advanced settings are for development. The presets above enable `DUNE_BUILD_TESTS` and `DUNE_BUILD_EXAMPLES`. `DUNE_TEST_LIVE` adds desktop and device checks to a test build. `DUNE_BUILD_FUZZERS` and `DUNE_SANITIZER` control [instrumented builds](#import-fuzzing). All are disabled by default.
 
 To check headers, examples and the reference, use a standalone checkout. Put Doxygen on PATH before configuring to make the `DuneDocs` target available.
 
@@ -32,6 +45,18 @@ cmake --build --preset all --target DuneDocs
 ```
 
 `DuneHeaders` compiles each public source header independently. Open `Build/Presets/all/Documentation/html/index.html` for the reference. The [Doxyfile](../../Doxyfile) is a CMake template. Graphviz is unnecessary. The reference includes all source headers, even optional APIs. Check component availability against the installed package.
+
+## Markdown reference
+
+Readers can use the [checked-in reference](../Reference/README.md) directly. After changing public headers, configure the all preset to generate the version and export headers. From the project root with Python 3 and a C++23-capable `clang++` on PATH, run
+
+```sh
+cmake --preset all
+python3 Documentation/Development/Reference.py
+python3 Documentation/Development/Reference.py --check
+```
+
+Review the generated diff alongside the header contracts. Check relative paths and heading anchors in Markdown, then follow `WaitEvent` from the name index to its event loop example. Exercise the [first-frame walkthrough](../README.md#draw-your-first-frame) in a new project with a clean source tree. Run `FirstFrame --once` on a desktop and build the [recipes](../README.md#recipes) in their listed presets. Record the platform and any steps requiring physical input in the [roadmap](Roadmap.md#11-verification).
 
 ## Live desktop presets
 
@@ -51,6 +76,35 @@ ctest --preset live-windows
 | `live-macos` | AppKit, Metal and OpenGL. Add `-DDUNE_TEST_VULKAN=ON` at configure time to exercise an installed Vulkan SDK. |
 
 Use the separate Linux presets to exercise both protocols. For a live build without the Vulkan SDK, pass `-DDUNE_TEST_VULKAN=OFF` at configure time. The OpenGL example and its test are skipped when the SDK is absent. Use CTest filters to omit unavailable devices, for example `ctest --preset live-macos -E '^AudioDevice$'`. Record skipped checks. Use the headless presets on machines without a desktop.
+
+## Desktop foundations
+
+Run the [live preset](#live-desktop-presets) for the actual host, then exercise the following cases. Record desktop, monitor scales, keyboard layouts, compositor or window manager and any unavailable capabilities.
+
+1. In [Shortcuts](../../Examples/Input/Shortcuts.cpp), bind a position with F2, switch layouts and check the same position while the logical name changes. Try primary+S, repeat, release and focus loss. Use [TextInput](../../Examples/Input/TextInput.cpp) for copy, paste and IME commits.
+2. Run [FileBrowser](../../Examples/Window/FileBrowser.cpp) with disposable Unicode filenames. Use O, M, S and D for one file, multiple files, save and directory selection. Check initial folder, filters, suggested name, cancellation and declining overwrite. Confirm the owner still works. The example prints the selection without writing it. Repeat on Linux with the FileChooser portal absent and with a working portal. [MacDialogs](../../Tests/MacDialogs.mm) checks cancellation and URL conversion separately.
+3. Run [Animation](../../Examples/Window/Animation.cpp) and check input during a wait, exposure, minimize and restore. Check [EventLoop](../../Tests/EventLoop.cpp) for worker wake, timeouts, two windows, redraw coalescing and final teardown. Exercise controller, repeat and clipboard deadlines during idle waits.
+4. In [MultipleWindows](../../Examples/Window/MultipleWindows.cpp), check focus and visibility against observed state. Resize repeatedly with aspect constraints, move between different scales, remove the saved display and restore. Verify the origin remains reachable. Toggle parenting and close the parent first. Check [capabilities](../Backends/Window.md) on each backend.
+5. Compare [SystemInfo](../../Examples/Window/SystemInfo.cpp) from `core` and `all`. In the renderer build check explicit device failure and automatic fallback with GPU access limited. Repeat with GPU access and `--window` to check presentation. An offscreen probe alone only tests initialization.
+
+## Editing, simulation and pointer checks
+
+Build the [core and renderer presets](#configurations) and their examples. Use a [live preset](#live-desktop-presets) for native dispatch.
+
+```sh
+ctest --preset core -R '^(TextBuffer|TextInput|TextCommands|Timing|Desktop)$'
+ctest --preset renderer -R '^(Renderer|TextEditing|SystemFonts)$'
+Build/Presets/core/Examples/DuneCoreEditing
+Build/Presets/core/Examples/DuneCoreSimulation
+Build/Presets/renderer/Examples/DuneRendererEditor --once
+Build/Presets/renderer/Examples/DuneRendererCustomFrame --once
+```
+
+1. Check that [Editing](../../Examples/Core/Editing.cpp) restores the original selection and selects a complete emoji. [TextCommands](../../Tests/TextCommands.cpp) uses an in-memory clipboard with the production command handler. It covers undo, empty paste, failed cuts and history preservation without accessing the system clipboard. [TextInput](../../Tests/TextInput.cpp) covers composition and focus loss. To check the Unicode tables, follow the [generator instructions](ThirdPartyNotices.md#unicode-data) with the documented ICU release and compare the output with [UnicodeData.hpp](../../Source/Core/UnicodeData.hpp).
+2. In [Editor](../../Examples/Renderer/Editor.cpp) without `--once`, select across lines, paste multiline text in a disposable clipboard session, undo once and redo. Try empty text, a trailing newline, wrapped mixed-direction text and Shift+arrows. Check candidate placement after scrolling and a scale change. Compose, cancel, change focus and commit with an actual IME. Check for one insertion per commit. Repeat the [typography checks](#typography) on CoreText, DirectWrite and Pango.
+3. [Simulation](../../Examples/Core/Simulation.cpp) should print position 100 and four pulses at 125 and 50 fps. [Timing](../../Tests/Timing.cpp) tests the stall budget, retained fraction, pause, scaled intervals, timer boundaries and statistics without sleeping.
+4. In [CustomFrame](../../Examples/Renderer/CustomFrame.cpp) without `--once`, drag the title strip and each edge and corner. Check the opposite edge stays anchored. Click the center to cycle 14 visible shapes and close with the red button. Check unsupported themes and ensure controls remain clickable. [Windows](../../Tests/Windows.cpp) exercises callback replacement, removal, exceptions, recursion, moves and fixed-size windows. [AppKit](../../Tests/AppKit.mm) sends a left-edge and a corner gesture through the native window. [Win32](../../Tests/Win32.cpp) checks native hit codes.
+5. In [PointerModes](../../Examples/Input/PointerModes.cpp), press S to cycle shapes. Compare free and confined motion using the same physical mouse, distance and speed on each display scale. Observe absolute positions in the interior, overshoot all four edges, reverse by a small amount and try resizing and switching focus. Perform the remaining [pointer checks](#pointer-modes-and-frame-changes). The synthetic [Desktop](../../Tests/Desktop.cpp) and AppKit cases check positions and deltas without acquiring the system pointer. Record physical-device behavior separately.
 
 ## Window images and strokes
 
@@ -132,7 +186,7 @@ cmake --build Build/Embedded
 ctest --test-dir Build/Embedded --output-on-failure
 ```
 
-Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds five clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check camera and font exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete codec configurations and checks that Window remains usable when optional components lack required targets.
+Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds six clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check camera, font, image processing, capture and writer exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete WebP, Vorbis, OpusFile, Ogg and Opus package configurations and checks that Window remains usable when optional components lack required targets. The [DataFormats client](../../Tests/Consumer/Formats.cpp) checks that importing DataFormats brings in Core alone.
 
 Use a fresh install prefix if the source tree moves, because the consumer cache records the absolute path. Repeat the embedded build in a fresh directory with `-DUSE_FETCH_CONTENT=ON` for local FetchContent. Install `Build/Presets/core` separately and omit `ALL_MODULES` to check a minimal client. Missing required components must fail configuration.
 
@@ -142,15 +196,18 @@ Use a Clang distribution with libFuzzer, including its matching runtimes. On thi
 
 ```sh
 cmake -S . -B Build/Fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
-  -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_FUZZERS=ON \
+  -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_DATA_FORMATS=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_FUZZERS=ON \
   -DDUNE_SANITIZER=address,undefined
 cmake --build Build/Fuzz
 ctest --test-dir Build/Fuzz --output-on-failure
-mkdir -p Build/Fuzz/Images Build/Fuzz/Audio
+mkdir -p Build/Fuzz/Images Build/Fuzz/Audio Build/Fuzz/Formats
 cd Build/Fuzz
 ./FuzzImage Images ../../Tests/Fixtures/Images -seed=20261225 -runs=50000 -max_len=4096
 ./FuzzAudio Audio ../../Tests/Fixtures/Audio -seed=20261225 -runs=30000 -max_len=8192
+./FuzzDataFormats Formats -seed=20261225 -runs=50000 -max_len=8192
 ```
+
+[FuzzDataFormats](../../Tests/FuzzDataFormats.cpp) exercises document round trips, whole tables and chunked CSV/TSV input. Seed `Formats` with small configurations, tables, truncated escapes and a document longer than 4,096 bytes to exercise early rejection.
 
 The first directory receives new mutations. Keep the source fixtures second so libFuzzer only reads them. Use empty output directories to repeat the initial seed set. The shared corpus covers PNG, BMP, GIF, JPEG, TGA, HDR, WebP, QOI, WAVE, FLAC, MP3, Vorbis and Opus. On macOS, supply stb and miniaudio separately and repeat with `-DDUNE_TEST_PORTABLE_CODECS=ON` and the optional packages. This check uses the Windows and Linux code paths. The production manifest filters these two packages to Windows and Linux. Run the corresponding CTest cases first to confirm successful decoding in the same environment. These are bounded regression runs. Platform libraries are not rebuilt with coverage instrumentation. [Audio import limits](../Modules/Audio.md#decoder-limits) document the WAVE truncation and FLAC comment regressions.
 
@@ -179,6 +236,31 @@ Test more than one live window, minimize and restore, resize across scale factor
 Run Renderer, SystemFonts and DuneRendererFont on each text backend. To require Pango on Linux or test it in place of CoreText on a Mac with the same packages, configure `-DDUNE_TEST_PANGO=ON` and test with `DISPLAY` and `WAYLAND_DISPLAY` unset. The test binary uses local fonts when available. Run `DuneRendererFont path/to/font.ttc 1` and verify the selected face. On a variable font inspect the listed ranges, then pass `0 wght=600 Build/Label.qoi` with a supported value. Test private font data after the caller overwrites its bytes. Verify unknown axes and malformed directories fail. Check hit tests at wrapping boundaries and mixed-direction runs with supplementary characters. Compare outlines and shadows with padded layouts. Verify that clearing an atlas releases its cached entries and that a new layout cannot alias a stale glyph from a different face.
 
 Use `DuneRendererFont --list` and select a listed family and style with `--system`. Try a fabricated face to verify the error path. On Windows and macOS, use `--pick` to check the preview, choose a non-default style and cancel on a second run. The live `MacFontPicker` test automatically accepts and cancels its own dialog.
+
+## Multimedia checks
+
+After building the [all preset](#configurations), run the offline suite and examples. The export commands replace their destinations. Use disposable files.
+
+```sh
+ctest --preset all -R '^(AudioInput|AudioWriter|Camera|CameraDevices|ImageProcessing|Webcam|MediaSync)$'
+Build/Presets/all/Examples/DuneAudioExport Build/TestExport.wav
+Build/Presets/all/Examples/DuneAudioExport Build/TestExport.flac
+Build/Presets/all/Examples/DuneRendererPhoto
+Build/Presets/all/Examples/DuneMediaSync
+```
+
+* [AudioInput](../../Tests/AudioInput.cpp) feeds a synthetic queue under contention. Repeat with the separate ASan+UBSan and TSan presets. [AudioWriter](../../Tests/AudioWriter.cpp) checks incremental writes, headers, padding, output limits, injected I/O failures and decoding. Expect each [offline export](../Modules/AudioWriter.md) to reopen with 48,000 frames at 48 kHz. Repeat with `.ogg` and `.opus` when their encoders and decoders are present. Verify support with each package independently enabled and disabled, including installed static clients.
+* [Camera](../../Tests/Camera.cpp) exercises matching, controls, loss and recovery on simulated devices. [CameraDevices](../../Tests/CameraDevices.cpp) checks snapshot differences and mode probe errors. [ImageProcessing](../../Tests/ImageProcessing.cpp) checks geometry, color, alpha and limits on small images. The [photo example](../../Examples/Renderer/Photo.cpp) should report a 160 × 160 thumbnail with 25,600 opaque pixels.
+* [MediaSync](../../Tests/MediaSync.cpp) exercises jitter, drift, drops, rate changes and resets. The first video instant in the [example](../../Examples/Media/Sync.cpp) is 12 ms. Expect an offset of 96 frames into the block starting at audio frame 480 and a skew of 2 ms.
+
+### Optional device checks
+
+Keep microphone and camera capture opt-in, including in live presets. Obtain permission for the device and any recording first. Record the OS, backend, device, supported formats and permission outcome for each run.
+
+1. Follow the [device inspectors](../Modules/Devices.md#watch-a-device-list). Compare a connection, removal, reconnection and system default switch with the OS. Repeat an unchanged refresh. Enable camera mode probing separately. Check a stale ID and confirm an explicitly selected endpoint never silently follows a replacement.
+2. With recording permission, use the [five-second recorder](../Modules/AudioWriter.md#record-five-seconds) and a disposable destination. Reopen the result and compare rate and frame count with the report. Try denial, a busy input and an unplug mid-read. Check `DeviceLost`, a failed reopen and recovery after reconnection. Monitor for missing frames and a discontinuity at the first new block.
+3. Use the [camera checks](#webcam-capture). Compare `--configure` and `--exact` with advertised and unavailable modes. Check buffer depth, timestamps and drops with a slow reader. With permission to change a setting, run [the control panel](../Modules/Camera.md#camera-controls), record the initial value and verify readback and restoration. Verify failure on disconnect and inspect the setting after reconnecting. Press F in Webcam to cycle the live filters.
+4. With both permissions, run `Build/Presets/all/Examples/DuneMediaSync --live`. Compare estimated and device times, matches, unmatched frames and losses over five seconds. The program discards media. Skew measures the time from the matched audio block's start. Measuring physical latency requires an independent reference.
 
 ## Webcam capture
 

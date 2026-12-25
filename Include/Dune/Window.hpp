@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -8,8 +9,10 @@
 
 #include <Dune/Core/Color.hpp>
 #include <Dune/Core/Error.hpp>
+#include <Dune/Window/Dialog.hpp>
 #include <Dune/Window/Event.hpp>
 #include <Dune/Window/Native.hpp>
+#include <Dune/Window/TextInput.hpp>
 
 namespace dune {
 /// @defgroup Window Window and input
@@ -53,7 +56,34 @@ struct WindowCapabilities {
   bool cursorConfinement = false;   ///< Restrict the pointer to the visible client area.
   bool decorations = false;         ///< Request runtime changes to the window frame.
   bool exclusiveFullscreen = false; ///< Can request temporary display mode changes.
+  bool placement = false;           ///< Can snapshot and restore desktop placement.
+  bool aspectRatio = false;         ///< Can constrain interactive client resizing.
+  bool parent = false;              ///< Can attach a transient top-level window to another.
+  bool minimizedState = false;      ///< Can observe minimization.
+  bool hitTest = false;             ///< Custom client regions can initiate interactive moves and resizes.
+  bool textInputRect = false;       ///< Can supply a caret rectangle to the native input method.
 };
+
+/// Observed state, independent of outstanding requests. Unobservable fields are empty.
+struct WindowState {
+  bool focused{};                ///< Has keyboard focus.
+  std::optional<bool> visible;   ///< Shown or mapped, irrespective of occlusion.
+  std::optional<bool> minimized; ///< Iconified or miniaturized.
+  std::optional<bool> maximized; ///< Maximized on both axes, or zoomed on AppKit.
+};
+
+/// Owned desktop snapshot. Save it before minimizing or entering fullscreen.
+struct WindowPlacement {
+  Point2i position;       ///< Desktop origin of the window, including decorations where available.
+  Size2u size;            ///< Logical client dimensions, independent of the backing scale.
+  std::string monitor;    ///< Display label used to find the output again.
+  Recti bounds;           ///< Desktop bounds of that output when captured.
+  float scale = 1;        ///< Backing scale at capture, for comparing snapshots.
+  bool maximized = false; ///< Request maximization after restoring geometry.
+};
+
+/// Configured native event backend. Static storage, safe before opening a display.
+[[nodiscard]] DUNE_WINDOW_API std::string_view WindowBackendName() noexcept;
 
 /// Physical resolution and refresh rate reported for a display mode.
 struct DisplayMode {
@@ -81,8 +111,38 @@ enum class WindowAction {
   Restore,  ///< Return to normal size.
   Attention ///< Signal the user without taking focus.
 };
-/// System cursor shapes for the window's content area.
-enum class Cursor { Arrow, Text, Hand, Crosshair, Hidden };
+/// Cursor shapes over the content area. Theme availability varies by desktop.
+enum class Cursor {
+  Arrow,            ///< Default pointer.
+  Text,             ///< I-beam for text selection.
+  Hand,             ///< Pointing hand for links and buttons.
+  Crosshair,        ///< Precise selection.
+  Hidden,           ///< Invisible pointer.
+  Move,             ///< Four-way movement.
+  Grab,             ///< Open hand over a draggable item.
+  Grabbing,         ///< Closed hand while dragging.
+  ResizeHorizontal, ///< Left and right edges.
+  ResizeVertical,   ///< Top and bottom edges.
+  ResizeNWSE,       ///< Top-left and bottom-right corners.
+  ResizeNESW,       ///< Top-right and bottom-left corners.
+  Wait,             ///< Busy.
+  NotAllowed,       ///< Operation unavailable.
+  Help              ///< Contextual help.
+};
+
+/// Result of classifying a client point for the window manager.
+enum class HitTest {
+  Client, ///< Deliver normal mouse input, including custom buttons.
+  ResizeTopLeft,
+  ResizeTop,
+  ResizeTopRight,
+  ResizeRight,
+  ResizeBottomRight,
+  ResizeBottom,
+  ResizeBottomLeft,
+  ResizeLeft,
+  Drag ///< Treat this region as a draggable title bar.
+};
 
 /// Unique native window owner. Construct, access, move and destroy on the application
 /// main thread. After a move only destruction, assignment and IsOpen() are valid.
@@ -109,6 +169,21 @@ public:
   [[nodiscard]] NativeHandle Handle() const;
   /// Backend support for optional operations.
   [[nodiscard]] WindowCapabilities Capabilities() const;
+  /// Query current native observations on the main thread. Pump to receive asynchronous changes.
+  [[nodiscard]] WindowState State() const;
+  /// Capture current geometry and monitor. Unsupported without absolute positioning and display discovery.
+  [[nodiscard]] std::expected<WindowPlacement, Error> Placement() const;
+  /// Restore logical size and on-screen origin. Center on the primary or first output if the old one is gone.
+  /// Requests are asynchronous and can partially succeed. Leave exclusive fullscreen first.
+  [[nodiscard]] std::expected<void, Error> RestorePlacement(const WindowPlacement &placement);
+  /// Center the frame in a selected monitor snapshot. The manager may adjust the request.
+  [[nodiscard]] std::expected<void, Error> Center(const Monitor &monitor);
+  /// Constrain interactive resize to width:height (each in 1–32767). Pass nullopt to release.
+  [[nodiscard]] std::expected<void, Error> SetAspectRatio(std::optional<Size2u> ratio);
+  /// Set or clear a transient parent. Cycles are invalid. Ownership and IDs remain independent.
+  [[nodiscard]] std::expected<void, Error> SetParent(const Window *parent);
+  /// Current Dune parent ID, empty after detaching or parent teardown.
+  [[nodiscard]] std::optional<WindowId> Parent() const;
   /// Current client area in logical units.
   [[nodiscard]] Size2u Size() const;
   /// Current drawable area in physical pixels.
@@ -117,6 +192,9 @@ public:
   [[nodiscard]] float ContentScale() const;
   /// Last dispatched input snapshot, borrowed until destruction.
   [[nodiscard]] const InputState &Input() const;
+  /// Schedule an EventWindowRedraw on the main thread. Repeated requests
+  /// for this ID coalesce until the event is delivered or the window closes.
+  void RequestRedraw();
   /// Update the title using UTF-8 without embedded NUL.
   [[nodiscard]] std::expected<void, Error> SetTitle(std::string_view title);
   /// Copy a top-down, tightly packed straight RGBA icon. Each axis is 1–256 pixels.
@@ -149,7 +227,19 @@ public:
   [[nodiscard]] bool IsExclusiveFullscreen() const;
   /// Request a title bar and borders, or a borderless window. Window managers may ignore the request.
   [[nodiscard]] std::expected<void, Error> SetDecorated(bool enabled);
-  /// Change the cursor over this window's content.
+  /// Install a main-thread callback for native dragging and resizing. Pass {} to remove it.
+  /// The peer owns the callback across moves. Use logical content coordinates and keep captures alive.
+  /// Do not mutate or destroy the window, dispatch events or throw from the callback. Exceptions
+  /// and recursive queries fall back to Client. Fixed-size windows ignore resize results.
+  /// Returns Unsupported if unavailable and InvalidState if replaced inside the callback.
+  [[nodiscard]] std::expected<void, Error> SetHitTest(std::function<HitTest(Point2f)> callback);
+  /// Classify a logical point using the current callback. Outside the client or without a callback
+  /// returns Client. The desktop can override this result, for example in fullscreen.
+  [[nodiscard]] HitTest HitTestAt(Point2f point) const;
+  /// Hint the active IME where to show candidates. Use a finite, nonempty logical client rectangle
+  /// with edges in [-32767,32767]. Returns Unsupported if the backend cannot position candidates.
+  [[nodiscard]] std::expected<void, Error> SetTextInputRect(Rectf caret);
+  /// Change the cursor over this window's content. Unavailable theme shapes return Unsupported.
   [[nodiscard]] std::expected<void, Error> SetCursor(Cursor cursor);
   /// Copy a row-major straight RGBA cursor, at most 256 by 256 pixels. Hotspot is top-left relative.
   [[nodiscard]] std::expected<void, Error> SetCursor(std::span<const Color> pixels, Size2u size,

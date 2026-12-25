@@ -44,7 +44,10 @@ dune_wayland_bindings(POINTER_PROTOCOLS unstable/pointer-constraints/pointer-con
   unstable/relative-pointer/relative-pointer-unstable-v1)
 dune_wayland_bindings(ACTIVATION staging/xdg-activation/xdg-activation-v1)
 # The icon protocol references xdg_toplevel_interface, which libdecor keeps private.
-dune_wayland_bindings(ICON staging/xdg-toplevel-icon/xdg-toplevel-icon-v1 stable/xdg-shell/xdg-shell)
+dune_wayland_bindings(SHELL stable/xdg-shell/xdg-shell)
+if(EXISTS "${DuneWaylandProtocolsDir}/stable/xdg-shell/xdg-shell.xml")
+  dune_wayland_bindings(ICON staging/xdg-toplevel-icon/xdg-toplevel-icon-v1)
+endif()
 dune_wayland_bindings(TEXT_INPUT unstable/text-input/text-input-unstable-v3)
 dune_wayland_bindings(FRACTIONAL_SCALE staging/fractional-scale/fractional-scale-v1
   stable/viewporter/viewporter)

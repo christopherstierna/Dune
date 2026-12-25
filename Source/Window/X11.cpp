@@ -1,7 +1,10 @@
 #ifdef DUNE_X11_XINPUT2
 #include "LinuxContacts.hpp"
 #endif
+#include "CursorImage.hpp"
+#include "KeyMapping.hpp"
 #include "LinuxInput.hpp"
+#include "LinuxWake.hpp"
 #include "Peer.hpp"
 
 #include <cwchar>
@@ -237,6 +240,7 @@ struct Connection {
   Display *display = XOpenDisplay(nullptr);
   XIM inputMethod = display ? XOpenIM(display, nullptr, nullptr, nullptr) : nullptr;
   std::unordered_map<::Window, XPeer *> windows;
+  std::array<PhysicalKey, 256> positions{};
   std::optional<detail::x11::Transfers> transfers;
   detail::Activation activation;
   bool checkFocus{};
@@ -252,12 +256,26 @@ struct Connection {
   const XRenderPictFormat *cursorFormat{}; // Borrowed from XRender for this display.
 #endif
 
+  void RefreshKeys() {
+    positions.fill(PhysicalKey::Unknown);
+    if (auto *keyboard = XkbGetKeyboard(display, XkbNamesMask, XkbUseCoreKbd)) {
+      if (keyboard->names && keyboard->names->keys) {
+        for (unsigned i = keyboard->min_key_code; i <= keyboard->max_key_code; ++i) {
+          std::string_view name{ keyboard->names->keys[i].name, XkbKeyNameLength };
+          positions[i] = detail::XkbPosition(name.substr(0, name.find('\0')));
+        }
+      }
+      XkbFreeKeyboard(keyboard, XkbAllComponentsMask, True);
+    }
+  }
+
   Connection() {
     // Prefer real release events, so the input snapshot distinguishes held
     // keys from independent presses even while the server generates repeats.
     if (display) {
       Bool supported{};
       XkbSetDetectableAutoRepeat(display, True, &supported);
+      RefreshKeys();
 #ifdef DUNE_X11_TOUCH
       touchOpcode = TouchExtension(display);
       if (touchOpcode) {
@@ -351,6 +369,16 @@ public:
     if (connection->inputMethod) {
       context = composition.Create(connection->inputMethod, window);
       if (!context) {
+        // Prefer callback pre-edit, then a server-owned composition with a movable insertion spot.
+        XPoint spot{};
+        if (auto attributes = XVaCreateNestedList(0, XNSpotLocation, &spot, nullptr)) {
+          context = XCreateIC(connection->inputMethod, XNInputStyle, XIMPreeditPosition | XIMStatusNothing,
+                              XNClientWindow, window, XNFocusWindow, window, XNPreeditAttributes, attributes,
+                              nullptr);
+          XFree(attributes);
+        }
+      }
+      if (!context) {
         context = XCreateIC(connection->inputMethod, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
                             XNClientWindow, window, XNFocusWindow, window, nullptr);
       }
@@ -360,7 +388,7 @@ public:
     }
     XSelectInput(display, window,
                  StructureNotifyMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
-                     PointerMotionMask | FocusChangeMask | filterMask);
+                     PointerMotionMask | FocusChangeMask | ExposureMask | PropertyChangeMask | filterMask);
 #ifdef DUNE_X11_TOUCH
     touch = connection->touchOpcode && SelectTouch(display, window);
     SelectPens();
@@ -379,6 +407,7 @@ public:
   }
 
   ~XPeer() override {
+    DetachFamily();
 #ifdef DUNE_X11_XRANDR
     if (IsExclusiveFullscreen()) {
       exclusive.Restore(display);
@@ -399,36 +428,107 @@ public:
     return X11Handle{ display, window, XVisualIDFromVisual(DefaultVisual(display, DefaultScreen(display))) };
   }
   WindowCapabilities Capabilities() const override {
-    return {
-      .position = true,
-      .visibility = true,
-      .sizeLimits = resizable,
-      .opacity = Supports("_NET_WM_WINDOW_OPACITY"),
-      .alwaysOnTop = Supports("_NET_WM_STATE_ABOVE"),
-      .fullscreen = Supports("_NET_WM_STATE_FULLSCREEN"),
-      .cursor = true,
-      .attention = Supports("_NET_WM_STATE_DEMANDS_ATTENTION"),
-      .clipboard = true,
+    return { .position = true,
+             .visibility = true,
+             .sizeLimits = resizable,
+             .opacity = Supports("_NET_WM_WINDOW_OPACITY"),
+             .alwaysOnTop = Supports("_NET_WM_STATE_ABOVE"),
+             .fullscreen = Supports("_NET_WM_STATE_FULLSCREEN"),
+             .cursor = true,
+             .attention = Supports("_NET_WM_STATE_DEMANDS_ATTENTION"),
+             .clipboard = true,
 #ifdef DUNE_X11_XRANDR
-      .monitors = connection->randrBase.has_value(),
+             .monitors = connection->randrBase.has_value(),
 #endif
-      .fileDrop = true,
+             .fileDrop = true,
 #ifdef DUNE_X11_XRENDER
-      .customCursor = connection->cursorFormat != nullptr,
+             .customCursor = connection->cursorFormat != nullptr,
 #endif
-      .relativeMouse = true,
+             .relativeMouse = true,
 #ifdef DUNE_X11_TOUCH
-      .touch = touch,
-      .pen = pen,
+             .touch = touch,
+             .pen = pen,
 #endif
-      .composition = composition.Supported(),
-      .icon = Supports("_NET_WM_ICON"),
-      .cursorConfinement = true,
-      .decorations = true,
+             .composition = composition.Supported(),
+             .icon = Supports("_NET_WM_ICON"),
+             .cursorConfinement = true,
+             .decorations = true,
 #ifdef DUNE_X11_XRANDR
-      .exclusiveFullscreen = connection->randrBase.has_value() && Supports("_NET_WM_STATE_FULLSCREEN"),
+             .exclusiveFullscreen = connection->randrBase.has_value() && Supports("_NET_WM_STATE_FULLSCREEN"),
+             .placement = connection->randrBase.has_value(),
 #endif
-    };
+             .aspectRatio = resizable,
+             .parent = true,
+             .minimizedState = true,
+             .hitTest = Supports("_NET_WM_MOVERESIZE"),
+             .textInputRect = context != nullptr };
+  }
+  WindowState ObserveState() const override {
+    ::Window focus{};
+    int revert{};
+    XGetInputFocus(display, &focus, &revert);
+    WindowState result{ .focused = focus == window, .visible = {}, .minimized = minimized, .maximized = {} };
+    XWindowAttributes attributes{};
+    if (XGetWindowAttributes(display, window, &attributes)) {
+      result.visible = attributes.map_state == IsViewable;
+    }
+    if (Supports("_NET_WM_STATE_MAXIMIZED_VERT") && Supports("_NET_WM_STATE_MAXIMIZED_HORZ")) {
+      result.maximized = HasAtom(window, "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT") &&
+                         HasAtom(window, "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ");
+    }
+    return result;
+  }
+  std::expected<Recti, Error> FrameBounds() const override {
+    return FrameBoundsAfterResize(Size());
+  }
+  std::expected<Recti, Error> FrameBoundsAfterResize(Size2u size) const override {
+    // XResizeWindow sends a request to the manager. During restore, use the
+    // requested client size even if ConfigureNotify has yet to arrive.
+    int x{}, y{};
+    ::Window child{};
+    if (!XTranslateCoordinates(display, window, root, 0, 0, &x, &y, &child)) {
+      return detail::PlatformError("Cannot translate window origin to desktop coordinates");
+    }
+    Recti bounds{ x, y, static_cast<int>(size.x), static_cast<int>(size.y) };
+    // XTranslateCoordinates returns the client origin. Match the outer frame
+    // requested by XMoveWindow under the default NorthWest gravity. Keep
+    // client bounds when the manager omits or malforms the EWMH property.
+    Atom type{};
+    int format{};
+    unsigned long count{}, after{};
+    unsigned char *data{};
+    const int result = XGetWindowProperty(display, window, AtomFor("_NET_FRAME_EXTENTS"), 0, 4, False,
+                                          XA_CARDINAL, &type, &format, &count, &after, &data);
+    if (result == Success && type == XA_CARDINAL && format == 32 && count == 4 && !after && data) {
+      // Xlib expands each 32-bit CARDINAL to a native long, in left, right,
+      // top, bottom order. X11 positions are signed 16-bit coordinates.
+      const auto *sides = reinterpret_cast<const unsigned long *>(data);
+      if (std::all_of(sides, sides + 4, [](auto side) { return side <= SHRT_MAX; })) {
+        bounds.x -= static_cast<int>(sides[0]);
+        bounds.y -= static_cast<int>(sides[2]);
+        bounds.width += static_cast<int>(sides[0] + sides[1]);
+        bounds.height += static_cast<int>(sides[2] + sides[3]);
+      }
+    }
+    if (data) {
+      XFree(data);
+    }
+    return bounds;
+  }
+  bool ChangeParent(detail::WindowPeer *next) noexcept override {
+    if (next) {
+      XSetTransientForHint(display, window, static_cast<XPeer *>(next)->window);
+    } else {
+      XDeleteProperty(display, window, XA_WM_TRANSIENT_FOR);
+    }
+    XFlush(display);
+    return true;
+  }
+  detail::Status SetAspect(std::optional<Size2u> ratio) override {
+    aspect = ratio;
+    Limits(minSize, maxSize);
+    XFlush(display);
+    return {};
   }
   Size2u Size() const override {
     XWindowAttributes attributes{};
@@ -591,6 +691,23 @@ public:
   detail::Status SetRelativeMouse(bool enabled) override {
     return SetPointerMode(PointerMode::Relative, enabled);
   }
+  detail::Status SetTextInputRect(Rectf caret) override {
+    if (!context) {
+      return detail::Unsupported("X11 input context");
+    }
+    XPoint spot{ static_cast<short>(std::floor(caret.x)),
+                 static_cast<short>(std::ceil(caret.y + caret.height)) };
+    auto attributes = XVaCreateNestedList(0, XNSpotLocation, &spot, nullptr);
+    if (!attributes) {
+      return detail::PlatformError("XIM spot allocation failed");
+    }
+    const auto rejected = XSetICValues(context, XNPreeditAttributes, attributes, nullptr) != nullptr;
+    XFree(attributes);
+    if (rejected) {
+      return detail::Unsupported("XIM spot location");
+    }
+    return {};
+  }
   detail::Status SetCursor(Cursor cursor) override {
     ::Cursor shape{};
     if (cursor == Cursor::Hidden) {
@@ -603,11 +720,26 @@ public:
       shape = XCreatePixmapCursor(display, bitmap, bitmap, &color, &color, 0, 0);
       XFreePixmap(display, bitmap);
     } else {
-      const auto glyph = cursor == Cursor::Text        ? XC_xterm
-                         : cursor == Cursor::Hand      ? XC_hand2
-                         : cursor == Cursor::Crosshair ? XC_crosshair
-                                                       : XC_left_ptr;
-      shape = XCreateFontCursor(display, glyph);
+      if (cursor == Cursor::Grab || cursor == Cursor::Grabbing) {
+        return detail::InstallShape(*this, cursor);
+      }
+      constexpr unsigned glyphs[]{ XC_left_ptr,
+                                   XC_xterm,
+                                   XC_hand2,
+                                   XC_crosshair,
+                                   0,
+                                   XC_fleur,
+                                   0,
+                                   0,
+                                   XC_sb_h_double_arrow,
+                                   XC_sb_v_double_arrow,
+                                   XC_top_left_corner,
+                                   XC_top_right_corner,
+                                   XC_watch,
+                                   XC_X_cursor,
+                                   XC_question_arrow };
+      static_assert(std::size(glyphs) == std::to_underlying(Cursor::Help) + 1);
+      shape = XCreateFontCursor(display, glyphs[std::to_underlying(cursor)]);
     }
     return InstallCursor(shape);
   }
@@ -734,6 +866,32 @@ public:
 
   void Dispatch(XEvent &event) {
     switch (event.type) {
+    case Expose:
+      if (!event.xexpose.count) {
+        Emit(EventWindowExposed{});
+      }
+      break;
+    case PropertyNotify: {
+      // UnmapNotify alone also fires when the client hides a window.
+      const auto property = AtomFor("WM_STATE");
+      if (event.xproperty.atom == property) {
+        Atom type{};
+        int format{};
+        unsigned long count{}, after{};
+        unsigned char *data{};
+        const int result = XGetWindowProperty(display, window, property, 0, 1, False, property, &type,
+                                              &format, &count, &after, &data);
+        const bool valid = result == Success && type == property && format == 32 && count == 1 && data;
+        const bool iconic = valid && *reinterpret_cast<long *>(data) == IconicState;
+        if (data) {
+          XFree(data);
+        }
+        if (valid) {
+          UpdateMinimized(iconic);
+        }
+      }
+      break;
+    }
     case ClientMessage:
       if (event.xclient.format == 32 && event.xclient.message_type == AtomFor("WM_PROTOCOLS") &&
           static_cast<Atom>(event.xclient.data.l[0]) == closeAtom) {
@@ -822,6 +980,29 @@ public:
       const Point2i position{ event.xbutton.x, event.xbutton.y };
       if (pointerMode != PointerMode::Relative && event.xbutton.serial >= firstMotion) {
         previous = position;
+      }
+      if (button == Button1) {
+        if (event.type == ButtonPress) {
+          framePress = false;
+          if (hitTest && !fullscreen && !IsExclusiveFullscreen() && pointerMode == PointerMode::Free) {
+            const auto zone = Classify(PointerPosition(position));
+            if (zone != HitTest::Client && Supports("_NET_WM_MOVERESIZE")) {
+              // EWMH directions start at top-left (0), clockwise, then move (8).
+              XUngrabPointer(display, event.xbutton.time);
+              framePress = Message("_NET_WM_MOVERESIZE", event.xbutton.x_root, event.xbutton.y_root,
+                                   std::to_underlying(zone) - 1)
+                               .has_value();
+              if (framePress) {
+                break;
+              }
+            }
+          }
+        } else if (framePress) {
+          // A quick release can reach us before the manager takes its grab.
+          framePress = false;
+          (void)Message("_NET_WM_MOVERESIZE", event.xbutton.x_root, event.xbutton.y_root, 11);
+          break;
+        }
       }
       Emit(EventMouseButton{ mapped, event.type == ButtonPress, PointerPosition(position) });
       break;
@@ -985,11 +1166,14 @@ private:
     return XInternAtom(display, name, False);
   }
   bool Supports(const char *name) const {
+    return HasAtom(root, "_NET_SUPPORTED", name);
+  }
+  bool HasAtom(::Window target, const char *property, const char *name) const {
     Atom type{};
     int format{};
     unsigned long count{}, after{};
     unsigned char *data{};
-    int result = XGetWindowProperty(display, root, AtomFor("_NET_SUPPORTED"), 0, 4096, False, AnyPropertyType,
+    int result = XGetWindowProperty(display, target, AtomFor(property), 0, 4096, False, AnyPropertyType,
                                     &type, &format, &count, &after, &data);
     bool found = false;
     if (result == Success && type == XA_ATOM && format == 32 && data) {
@@ -1015,6 +1199,9 @@ private:
     event.xclient.data.l[2] = third;
     if (event.xclient.message_type == AtomFor("_NET_WM_STATE")) {
       event.xclient.data.l[3] = 1; // Application request.
+    } else if (event.xclient.message_type == AtomFor("_NET_WM_MOVERESIZE")) {
+      event.xclient.data.l[3] = Button1;
+      event.xclient.data.l[4] = 1;
     }
     if (!XSendEvent(display, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &event)) {
       return detail::PlatformError("XSendEvent failed");
@@ -1030,7 +1217,15 @@ private:
   }
   void Limits(Size2u minimum, std::optional<Size2u> maximum) {
     XSizeHints hints{};
+    minSize = minimum;
+    maxSize = maximum;
     hints.flags = PMinSize;
+    if (aspect) {
+      hints.flags |= PAspect;
+      hints.min_aspect.x = static_cast<int>(aspect->x);
+      hints.min_aspect.y = static_cast<int>(aspect->y);
+      hints.max_aspect = hints.min_aspect;
+    }
     hints.min_width = minimum.x;
     hints.min_height = minimum.y;
     if (maximum) {
@@ -1085,8 +1280,19 @@ private:
     // Keycode zero is an input-method commit without a physical key.
     if (key.keycode != 0) {
       symbol = XLookupKeysym(&key, 0);
+      const auto physical = key.keycode < connection->positions.size() ? connection->positions[key.keycode]
+                                                                       : PhysicalKey::Unknown;
+      const auto group = XkbGroupForCoreState(key.state);
+      auto logical = XkbKeycodeToKeysym(display, key.keycode, group, 0);
+      if (!logical) {
+        logical = symbol;
+      }
+      if (IsKeypadKey(logical)) {
+        unsigned consumed{};
+        XkbLookupKeySym(display, key.keycode, key.state, &consumed, &logical);
+      }
       Emit(EventKey{ key.keycode, static_cast<std::uint32_t>(symbol), KeyModifiers(key, symbol), down,
-                     down && input.Pressed(key.keycode) });
+                     down && input.Pressed(key.keycode), detail::XkbKey(logical), physical });
     }
     if (!down) {
       return;
@@ -1142,11 +1348,14 @@ private:
   bool touch{}, pen{};
   detail::LinuxContacts<XPeer> contacts;
 #endif
+  bool framePress{};
   bool fullscreen{};
 #ifdef DUNE_X11_XRANDR
   detail::x11::Fullscreen exclusive;
 #endif
   bool resizable;
+  Size2u minSize{ 1, 1 };
+  std::optional<Size2u> maxSize, aspect;
   PointerMode pointerMode{};
   unsigned long grabSerial{};
   unsigned long firstMotion{};
@@ -1188,7 +1397,15 @@ std::unique_ptr<detail::WindowPeer> detail::CreatePeer(const WindowConfig &confi
   return std::make_unique<XPeer>(config);
 }
 
-void detail::Pump(bool block) {
+void detail::PrepareWake() {
+  (void)WakePipe::Instance();
+}
+
+void detail::SignalWake() noexcept {
+  WakePipe::Instance().Signal();
+}
+
+void detail::Pump(bool block, Clock::time_point deadline) {
   auto connection = Connect();
   const auto refresh = [&] {
     if (connection->checkFocus) {
@@ -1203,7 +1420,7 @@ void detail::Pump(bool block) {
     }
   };
   refresh();
-  if (Pending()) {
+  if (block && Pending()) {
     return;
   }
   int timeout = -1;
@@ -1213,27 +1430,30 @@ void detail::Pump(bool block) {
   if (connection->transfers) {
     timeout = connection->transfers->Timeout(timeout);
   }
-  if (block && timeout >= 0 && !Pending() && !XPending(connection->display)) {
+  if (block && !Pending() && !XPending(connection->display)) {
     // Check Xlib's buffered queue before sleeping on its socket. A timeout
     // returns to WaitEvent to service transfers and controllers even while idle.
-    pollfd input{ ConnectionNumber(connection->display), POLLIN, 0 };
-    const int ready = poll(&input, 1, timeout);
+    auto &wake = WakePipe::Instance();
+    pollfd inputs[]{ { ConnectionNumber(connection->display), POLLIN, 0 }, { wake.Reader(), POLLIN, 0 } };
+    const int ready = poll(inputs, 2, WaitMilliseconds(deadline, timeout));
     if (!ready || (ready < 0 && errno == EINTR)) {
       return;
     }
-    if (ready < 0 || (input.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+    if (ready < 0 || ((inputs[0].revents | inputs[1].revents) & (POLLERR | POLLHUP | POLLNVAL))) {
       throw std::runtime_error("X11 display connection failed");
     }
+    if (inputs[1].revents & POLLIN) {
+      wake.Drain();
+    }
   }
-  block = block && timeout < 0;
-  // Service at least one queued native message even if a controller changed.
-  for (unsigned count = 0; count < 64 && (!count || !Pending()) && (block || XPending(connection->display));
+  // Nonblocking pumps must service native requests during a modal portal
+  // even when earlier Dune events are waiting for the application.
+  for (unsigned count = 0; count < 64 && (!block || !count || !Pending()) && XPending(connection->display);
        ++count) {
     XEvent event;
     XNextEvent(connection->display, &event);
     // A native request may start a transfer. Re-evaluate the next deadline
     // in the outer WaitEvent loop before another blocking read.
-    block = false;
 #ifdef DUNE_X11_TOUCH
     if (event.type == GenericEvent) {
       DispatchTouch(*connection, event.xcookie);
@@ -1261,6 +1481,7 @@ void detail::Pump(bool block) {
 #endif
     if (event.type == MappingNotify) {
       XRefreshKeyboardMapping(&event.xmapping);
+      connection->RefreshKeys();
     } else if (!XFilterEvent(&event, None)) {
       auto entry = connection->windows.find(event.xany.window);
       if (entry != connection->windows.end()) {

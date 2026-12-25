@@ -29,6 +29,33 @@ enum class PixelFormat {
 /// Channel order for copying pixels to or from native buffers.
 enum class PixelOrder { Rgba, Bgra };
 
+/// CPU resampling at pixel centers.
+enum class ImageFilter {
+  Nearest, ///< Copy the closest pixel, including RGB under zero alpha.
+  Linear   ///< Bilinear sampling in premultiplied linear light.
+};
+
+/// Direction along which to reverse the pixels.
+enum class FlipAxis {
+  Horizontal, ///< Exchange left and right.
+  Vertical    ///< Exchange top and bottom.
+};
+
+/// Point adjustments on normalized, straight sRGB channels. Defaults leave pixels unchanged.
+struct ImageAdjustments {
+  float brightness{};  ///< Additive offset in [-1,1] after contrast.
+  float contrast{ 1 }; ///< Nonnegative multiplier about 0.5.
+  float gamma{ 1 };    ///< Positive divisor of the exponent. Above one lightens midtones.
+};
+
+/// Counts for each original RGBA byte value, including RGB of fully transparent pixels.
+struct ImageHistogram {
+  std::array<std::size_t, 256> red{};   ///< Red channel counts.
+  std::array<std::size_t, 256> green{}; ///< Green channel counts.
+  std::array<std::size_t, 256> blue{};  ///< Blue channel counts.
+  std::array<std::size_t, 256> alpha{}; ///< Opacity counts.
+};
+
 /// Four output rows, each multiplying normalized straight RGBA followed by a constant bias.
 using ColorMatrix = std::array<std::array<float, 5>, 4>;
 
@@ -68,6 +95,35 @@ public:
   /// Separable Gaussian blur in premultiplied linear light with clamped edges.
   /// Sigma in pixels must be in (0,32]. O(area * ceil(3 * sigma)) time and O(area) scratch.
   [[nodiscard]] Image Blurred(float sigma) const;
+  /// Resample with clamped edges. Output axes and area must fit default ImageLimits.
+  /// These CPU edits return independent images. Empty input or invalid parameters produce
+  /// InvalidArgument and oversized output produces LimitExceeded, before pixel allocation.
+  [[nodiscard]] std::expected<Image, Error> Resized(Size2u target,
+                                                    ImageFilter filter = ImageFilter::Linear) const;
+  /// Copy a nonempty half-open pixel rectangle wholly inside the source, within default ImageLimits.
+  [[nodiscard]] std::expected<Image, Error> Cropped(Rectu region) const;
+  /// Rotate clockwise about the center. Expand to fit and sample transparent black outside.
+  /// Finite angles within 1e-6 radians of a quarter-turn multiple use exact pixel copies.
+  /// Output must fit default ImageLimits.
+  [[nodiscard]] std::expected<Image, Error> Rotated(double radians,
+                                                    ImageFilter filter = ImageFilter::Linear) const;
+  /// Reverse rows or columns without changing pixel bytes. Requires a nonempty image within default limits.
+  [[nodiscard]] std::expected<Image, Error> Flipped(FlipAxis axis) const;
+  /// Linear sRGB luminance encoded back to gray, preserving alpha. Output uses default ImageLimits.
+  [[nodiscard]] std::expected<Image, Error> Grayscale() const;
+  /// Add amount times the four-neighbor Laplacian with Convolved edge and alpha rules.
+  /// Amount must be finite and in [0,8]. Output uses default ImageLimits.
+  [[nodiscard]] std::expected<Image, Error> Sharpened(float amount = 1) const;
+  /// Linear RGB convolution with a centered, row-major kernel. Each side must be odd in [1,15].
+  /// Coefficients must be finite and are used without normalization. Clamp at image edges.
+  /// Preserve center alpha and blend each neighbor toward the center color by its transparency.
+  /// Output uses default ImageLimits and constant scratch space.
+  [[nodiscard]] std::expected<Image, Error> Convolved(std::span<const float> kernel, Size2u extent) const;
+  /// Apply contrast, brightness, clamp and then pow(channel, 1/gamma). Alpha stays unchanged.
+  /// All parameters must be finite and in range. Output uses default ImageLimits.
+  [[nodiscard]] std::expected<Image, Error> Adjusted(ImageAdjustments adjustments) const;
+  /// Count each RGBA byte independently without allocating. Empty input gives all-zero bins.
+  [[nodiscard]] ImageHistogram Histogram() const noexcept;
   /// Multiply opacity in place by the mask's alpha channel. Returns an error on a size mismatch.
   [[nodiscard]] std::expected<void, Error> ApplyAlphaMask(const Image &mask);
   /// Checked access, throwing std::out_of_range outside the image.

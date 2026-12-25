@@ -126,8 +126,28 @@ struct TextStyle {
   std::string_view fontFace{};
 };
 
+/// An insertion point at a UTF-8 grapheme boundary. Construct from a byte
+/// offset with {offset}. Retain both fields during visual navigation.
+struct TextCaret {
+  std::size_t offset{}; ///< Byte offset into the original UTF-8 text.
+  bool upstream{};      ///< At a wrap or direction change, prefer the end of the preceding logical text.
+  /// Compare both offset and affinity.
+  bool operator==(const TextCaret &) const = default;
+};
+
+/// Physical movement across a visual line, independent of the paragraph's writing direction.
+enum class CaretDirection { Left, Right };
+
+/// One visual line, including an empty line after a terminal line break.
+struct TextLine {
+  std::size_t start; ///< Inclusive UTF-8 byte offset.
+  std::size_t end;   ///< Exclusive UTF-8 byte offset, excluding the line terminator.
+  Rectf bounds;      ///< Typographic box in y-down layout pixels. An empty line has zero width.
+  float baseline;    ///< Baseline y coordinate in layout pixels.
+};
+
 /// Immutable, shareable shaped text. Reuse an uploaded rasterization for repeated draws.
-/// Text indices use UTF-16 code units, including both units of a supplementary scalar.
+/// Keep the layout and its aliases on one thread. Editing geometry is computed on first use.
 class DUNE_RENDERER_API TextLayout {
 public:
   /// Pixel extent of the layout, before any rasterization.
@@ -142,10 +162,26 @@ public:
   [[nodiscard]] std::span<const GlyphMetrics> Glyphs() const;
   /// Number of visual lines, including wrapped lines.
   [[nodiscard]] std::size_t LineCount() const;
-  /// Nearest insertion index inside the layout, or no value outside its bounds.
+  /// Nearest UTF-16 insertion index inside the layout, or no value outside its bounds.
   [[nodiscard]] std::optional<std::size_t> HitTest(Vector2f point) const;
-  /// Baseline position at an insertion index, or no value for an out-of-range index.
+  /// Baseline position at a UTF-16 insertion index, or no value for an out-of-range index.
   [[nodiscard]] std::optional<Vector2f> CharacterPosition(std::size_t index) const;
+  /// Convert a UTF-8 scalar boundary to UTF-16 code units. Invalid byte offsets return nullopt.
+  [[nodiscard]] std::optional<std::size_t> ToUtf16(std::size_t offset) const;
+  /// Convert UTF-16 code units to UTF-8 bytes. Rejects split surrogate pairs and out-of-range indices.
+  [[nodiscard]] std::optional<std::size_t> ToUtf8(std::size_t index) const;
+  /// Borrow all visual lines in top-to-bottom order for the lifetime of the layout or any copy.
+  [[nodiscard]] std::span<const TextLine> Lines() const;
+  /// Nearest grapheme caret inside the layout including padding, or nullopt outside the pixel box.
+  [[nodiscard]] std::optional<TextCaret> HitTestUtf8(Vector2f point) const;
+  /// Step across visual grapheme stops, crossing lines at their edges. Stops at either end.
+  /// Returns nullopt for an invalid caret or direction.
+  [[nodiscard]] std::optional<TextCaret> MoveCaret(TextCaret caret, CaretDirection direction) const;
+  /// One-pixel-wide insertion rectangle, or nullopt outside a grapheme boundary.
+  [[nodiscard]] std::optional<Rectf> CaretBounds(TextCaret caret) const;
+  /// Owned visual spans in layout pixels between UTF-8 byte offsets, in either order.
+  /// Invalid grapheme boundaries return nullopt. Equal offsets yield an empty vector.
+  [[nodiscard]] std::optional<std::vector<Rectf>> SelectionRects(std::size_t start, std::size_t end) const;
   /// Draw into a new transparent image without initializing a display or renderer.
   [[nodiscard]] std::expected<Image, Error> Rasterize() const;
   /// Rasterize the original paragraph with an optional outline and blurred shadow.
@@ -192,7 +228,8 @@ private:
   std::unique_ptr<Data> data;
 };
 
-/// Shape nonempty UTF-8 using CoreText, DirectWrite or optional Pango and Cairo.
+/// Shape UTF-8 using CoreText, DirectWrite or optional Pango and Cairo.
+/// Empty text yields one editable line with an empty glyph range and a transparent raster.
 /// Reports InvalidArgument if the text cannot fit a fixed height, LimitExceeded
 /// above the default image budget and Unsupported for unavailable font sources
 /// or backends. Keep the layout and its aliases on one thread.

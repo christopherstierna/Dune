@@ -298,11 +298,11 @@ std::expected<TextLayout, Error> LayoutText(std::string_view text, TextStyle sty
       style.verticalAlignment > VerticalTextAlignment::Bottom) {
     return std::unexpected(Error{ ErrorCode::InvalidArgument, "Unknown text alignment" });
   }
-  if (text.empty() || !(style.pixelSize > 0 && std::isfinite(style.pixelSize)) ||
+  if (!(style.pixelSize > 0 && std::isfinite(style.pixelSize)) ||
       !(style.lineSpacing >= 0 && std::isfinite(style.lineSpacing)) ||
       !std::isfinite(style.letterSpacing.value_or(0))) {
     return std::unexpected(
-        Error{ ErrorCode::InvalidArgument, "Expected nonempty text and finite layout parameters" });
+        Error{ ErrorCode::InvalidArgument, "Expected a positive em size and finite layout parameters" });
   }
   if (text.size() > 1024 * 1024 || style.fontData.size() > 32 * 1024 * 1024 || style.fontName.size() > 4096 ||
       style.fontFace.size() > 4096 || style.pixelSize > 4096 ||
@@ -336,6 +336,7 @@ std::expected<TextLayout, Error> LayoutText(std::string_view text, TextStyle sty
   if (!result) {
     return std::unexpected(result.error());
   }
+  (*result)->source = text;
   (*result)->faceCount = *faces;
   return TextLayout{ std::move(*result) };
 #else

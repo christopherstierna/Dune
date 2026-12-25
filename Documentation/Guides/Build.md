@@ -1,6 +1,6 @@
 # Build and link Dune
 
-Dune 1.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
+Dune 1.3.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
 
 ## Prerequisites
 
@@ -25,18 +25,19 @@ cmake --build Build/Release
 cmake --install Build/Release --prefix Build/Install
 ```
 
-Choose any combination of the following three switches at configuration time. They default to OFF. Link each target your application uses. CMake supplies its dependencies.
+Choose any combination of the following four switches at configuration time. They default to OFF. Link each target your application uses. CMake supplies its dependencies.
 
 | Switch | Link target | Adds |
 | --- | --- | --- |
-| `-DDUNE_RENDERER=ON` | `Dune::Renderer` | Drawing, image I/O, camera capture, text and fonts. Links Window. |
-| `-DDUNE_AUDIO=ON` | `Dune::Audio` | Mixing, decoding and playback. Links Core. |
+| `-DDUNE_RENDERER=ON` | `Dune::Renderer` | Drawing, image I/O and processing, camera capture and controls, text and fonts. Links Window. |
+| `-DDUNE_AUDIO=ON` | `Dune::Audio` | Mixing, decoding, playback, [audio input](../Modules/Audio.md#audio-input), device discovery and [export](../Modules/AudioWriter.md). Links Core. |
+| `-DDUNE_DATA_FORMATS=ON` | `Dune::DataFormats` | [JSON, YAML, TOML and delimited tables](../Modules/DataFormats.md). Links Core. |
 | `-DDUNE_MATH=ON` | `Dune::Math` | Header-only matrices, quaternions and geometry. Links Core. |
 
 For a shared build with all modules, use a separate build directory and install prefix.
 
 ```sh
-cmake -S . -B Build/Shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_MATH=ON
+cmake -S . -B Build/Shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_MATH=ON -DDUNE_DATA_FORMATS=ON
 cmake --build Build/Shared
 cmake --install Build/Shared --prefix Build/InstallShared
 ```
@@ -51,7 +52,7 @@ Create a directory for your application with [Main.cpp](../../README.md#maincpp)
 cmake_minimum_required(VERSION 3.25)
 project(Client LANGUAGES CXX)
 
-find_package(Dune 1 CONFIG REQUIRED COMPONENTS Window)
+find_package(Dune 1.3 CONFIG REQUIRED COMPONENTS Window)
 add_executable(Client Main.cpp)
 target_link_libraries(Client PRIVATE Dune::Window)
 ```
@@ -66,14 +67,14 @@ cmake --build Build
 Add required components to `find_package` and their targets to `target_link_libraries`. For example, an app using all optional modules could use the following lines with the shared installation above.
 
 ```cmake
-find_package(Dune 1 CONFIG REQUIRED COMPONENTS Renderer Audio Math)
+find_package(Dune 1.3 CONFIG REQUIRED COMPONENTS Renderer Audio Math DataFormats)
 add_executable(Client Main.cpp)
-target_link_libraries(Client PRIVATE Dune::Renderer Dune::Audio Dune::Math)
+target_link_libraries(Client PRIVATE Dune::Renderer Dune::Audio Dune::Math Dune::DataFormats)
 ```
 
 With `COMPONENTS`, Dune imports the requested modules and their prerequisites. Requesting Renderer also imports Window and Core. An audio-only client can request Audio without the desktop SDK dependencies of Window. A later `find_package` call can add components. Omit `COMPONENTS` to import every installed target.
 
-Use `find_package(Dune 1 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
+Use `find_package(Dune 1.3 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
 
 Dune's targets select C++23, include directories, link dependencies and optional declarations in `<Dune/Dune.hpp>`. Leave the compile definitions to CMake. For narrower interfaces, include the [individual module headers](../../README.md). Window operations require a link to Window, directly or through Renderer.
 
@@ -112,10 +113,18 @@ The [manifest features](../../vcpkg.json) describe packages to provision ahead o
 | Wayland | `wayland` | pkg-config for all four client libraries, including system libdecor |
 | Renderer on Windows or Linux | `renderer-stb` | vcpkg Stb module or `stb_image.h` under include or include/stb |
 | Audio on Windows or Linux | `audio-miniaudio` | `miniaudio.h` under include or include/miniaudio |
+| DataFormats | None required | Independent built-in codecs, no parser SDK searches |
+| Optional Linux file dialogs | System SDK | pkg-config for gio-2.0 ≥ 2.44, XDG Desktop Portal at runtime |
 | Optional WebP | `renderer-webp` | WebP CMake package or pkg-config for libwebp and libwebpdemux ≥ 1.0 |
 | Optional Linux text and font discovery | `renderer-text` | pkg-config for pangocairo and pangoft2 ≥ 1.50, fontconfig and harfbuzz ≥ 2.6 |
-| Optional Ogg Vorbis | `audio-vorbis` | Vorbis CMake package or pkg-config vorbisfile |
-| Optional Ogg Opus | `audio-opus` | OpusFile CMake package or pkg-config opusfile |
+| Optional Ogg Vorbis decoding | `audio-vorbis` | `Vorbis::vorbisfile` or pkg-config `vorbisfile` |
+| Optional Ogg Vorbis encoding | `audio-vorbis` | `Vorbis::vorbisenc`, `Vorbis::vorbis` and `Ogg::ogg` or pkg-config `vorbisenc vorbis ogg` |
+| Optional Ogg Opus decoding | `audio-opus` | `OpusFile::opusfile` or pkg-config `opusfile` |
+| Optional Ogg Opus encoding | `audio-opus` | `Opus::opus` and `Ogg::ogg` or pkg-config `opus ogg` |
+
+Audio includes WAVE and FLAC writers without extra packages. The [codec checks](../../CMake/AudioCodecs.cmake) detect each Ogg encoder independently of the decoders. Use `dune::SupportsAudioEncoding(format)` to check [export support](../Modules/AudioWriter.md) at runtime. A [static Audio installation](../../CMake/DuneConfig.cmake.in) requires the same enabled codec dependencies through the discovery route used at build time. With shared Audio, supply the linked libraries at runtime.
+
+A static Linux package built with [file dialogs](../Backends/Window.md#native-dialogs) requires the same GIO development package when importing Window or Renderer. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
 
 ### vcpkg and package boundaries
 
@@ -136,7 +145,7 @@ On Windows use a matching Windows triplet and omit the X11 feature. For Linux Wa
 
 ### Platform capabilities
 
-* **macOS** uses ImageIO, CoreText, Core Audio and AudioToolbox. [Camera capture](../Modules/Camera.md) requires AVFoundation, CoreMedia and CoreVideo. Include `NSCameraUsageDescription` in any application that opens a camera.
+* **macOS** uses Core Audio and AudioToolbox for Audio, with AVFoundation and Foundation for [microphone authorization](../../Source/Audio/Microphone.mm). Renderer uses ImageIO and CoreText, plus AVFoundation, CoreMedia and CoreVideo for [camera capture](../Modules/Camera.md). Add a nonempty `NSMicrophoneUsageDescription` to the host app’s Info.plist before opening a microphone and `NSCameraUsageDescription` before opening a camera. The [recorder and synchronization examples](../../Examples/CMakeLists.txt) embed their [usage descriptions](../../Examples/Media/Usage.plist.in) in the executable. The synchronization example supplies both descriptions for its optional live mode.
 * **Windows** uses IMM32, User32 and XInput for composition, touch, pen and controllers. Renderer uses DirectWrite, Direct2D, WIC, COM and Media Foundation. Use a Windows SDK with IDWriteTextLayout4. Private fonts and variations require the corresponding DirectWrite interfaces at runtime.
 * **Linux** uses V4L2 for cameras when `linux/videodev2.h` is available. CMake checks for `linux/joystick.h` for joystick input and Linux input headers enable evdev rumble. Without joystick support `Gamepads()` returns `Unsupported`. The renderer discovers [Pango](../Backends/Renderer.md#codecs-and-text) automatically. Without it `LayoutText` reports `Unsupported`.
 * **X11** builds with Xlib alone. XRender enables custom cursors. Monitor enumeration needs Xrandr, Xrender and Xext development files and RandR 1.3+ at runtime. [Touch](../Backends/Window.md#touch-on-linux) needs Xi, Xext, Xfixes, XInput2.h and a server with XInput 2.2+. Check `Window::Capabilities()` for runtime support. X11 selections and drops use Xlib.

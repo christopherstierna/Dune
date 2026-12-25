@@ -270,6 +270,18 @@ public:
     }
   }
   void Open(const std::optional<NativeHandle> &host);
+  RendererDeviceInfo DeviceInfo() const override {
+    const auto &properties = device->properties;
+    RendererDeviceInfo info;
+    if (properties.deviceName[0]) {
+      info.name = properties.deviceName;
+    }
+    info.vendor = VendorName(properties.vendorID);
+    if (properties.driverVersion) {
+      info.driverVersion = std::to_string(properties.driverVersion);
+    }
+    return info;
+  }
   unsigned Limit() const noexcept override {
     return limit;
   }

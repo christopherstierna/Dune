@@ -1,8 +1,54 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 · 2026-12-25
+
+All seven [1.3 roadmap items](Roadmap.md#13-verification) are implemented. The [multimedia checks](Verification.md#multimedia-checks) separate offline tests from optional hardware checks.
+
+* Read timestamped, interleaved samples from [AudioInput](../Modules/Audio.md#audio-input). Inspect queue occupancy, count overruns and explicitly reopen an endpoint after loss.
+* [Export audio](../Modules/AudioWriter.md) with `SaveWav`, an incremental `AudioWriter` or `SaveAudio`. Built-in output covers PCM16, PCM24 and float32 WAVE plus 16-bit stereo FLAC. Ogg Vorbis and Opus depend on separately detected encoders. Check `SupportsAudioEncoding` before choosing a format.
+* [Select camera modes](../Modules/Camera.md#choose-a-mode), inspect the negotiated format and buffering, collect timestamped frames and count known drops. Query ranges and adjust supported [camera controls](../Modules/Camera.md#camera-controls).
+* [Process CPU images](../Modules/Renderer.md#cpu-image-processing) with crop, rotation, flip, resize, grayscale, convolution, sharpening, histograms and tonal adjustments. Press F in [Webcam](../../Examples/Renderer/Webcam.cpp) to preview filters.
+* [Monitor audio and camera devices](../Modules/Devices.md) independently of a window event loop. Use Core's `CaptureStamp` to [match video frames to audio](../Modules/Devices.md#match-a-video-frame-to-audio) in a client linking both modules.
+
+### Upgrading from 1.2
+
+Rebuild libraries and clients together. `AudioDeviceInfo` appends `id`, `formats` and `sampleRate`. `AudioOutputConfig` appends `deviceId`. Update structured bindings to match. An explicit audio name must be unique. After a successful open, `Reopen()` pins that choice to the resolved ID. Handle `DeviceLost` for a missing output. Omit both selectors to follow the current default on reopen.
+
+Existing calls to `Camera::Open()` and `Camera::Open(id)` still work. Code taking the function's address now needs a target type to select the overload. On macOS, supply the relevant [microphone](../Modules/Audio.md#audio-input) and [camera](../Modules/Camera.md#platform-setup-and-limits) usage descriptions before requesting capture.
+
+## 1.2.0 · 2026-12-25
+
+All five [1.2 roadmap items](Roadmap.md#12-verification) are implemented. The [desktop checks](Verification.md#editing-simulation-and-pointer-checks) describe the remaining native validation.
+
+* Edit multiline UTF-8 with [TextBuffer](../Modules/TextBuffer.md). Select and replace graphemes, step by word, and undo or redo edits under configurable limits. [TextInput](../Modules/Window.md#editing-text) handles shortcuts, clipboard transfers, pre-edit and committed text. `Window::SetTextInputRect` supplies the logical caret rectangle to a supporting input method.
+* Use [TextLayout editing geometry](../Modules/Renderer.md#editing-geometry) for UTF-8 hit testing, UTF-16 conversion, line ranges, bidirectional caret movement and selection highlights. See [Editor](../../Examples/Renderer/Editor.cpp).
+* Drive a [fixed-step simulation](../Modules/Core.md#fixed-step-simulation) with elapsed durations, bounded catch-up and interpolation. Added countdown and repeating timers, pause, time scaling and rolling frame statistics. `FrameTimer` pacing and instantaneous FPS are unchanged.
+* Added [cursor styles](../Modules/Window.md#icons-and-cursors) for moving, grabbing, dragging, resizing, waiting, forbidden actions and help. [Custom hit tests](../Modules/Window.md#custom-window-hit-testing) identify content, draggable regions and eight resize zones. Fixed-size windows ignore custom resize results.
+* Fixed excessive [confined pointer speed](../Modules/Window.md#pointer-modes) on macOS. AppKit keeps normal system acceleration, uses absolute positions inside the window and corrects boundary crossings. Relative mode stays independent.
+
+### Upgrading from 1.1
+
+Rebuild clients and libraries together. `WindowCapabilities` appends `hitTest` and `textInputRect`, affecting layout and structured bindings. Existing `Cursor` values retain their numbers. Extend exhaustive switches for the new shapes and handle `Unsupported` when a desktop or theme lacks one.
+
+The existing UTF-16 layout APIs remain available. On a supported text engine `LayoutText("")` now returns a transparent editable line. A trailing line break leaves a final editable line. Check the source string directly if an application previously relied on an empty layout error. Core editing and simulation need no new runtime packages.
+
+## 1.1.0 · 2026-12-25
+
+See the [desktop guide](../README.md), [API index](../Reference/README.md) and [verification record](Roadmap.md#11-verification) for runnable examples and platform coverage.
+
+* Added [portable keyboard input and event loop controls](../Modules/EventLoop.md). Bind logical or physical keys, match primary shortcuts, wake the UI from a worker, schedule a deadline and request coalesced redraws.
+* Added [native file and directory dialogs](../Modules/Window.md#choose-files-and-directories) and [window management](../Modules/Window.md#observe-and-restore-windows) including observed state, transient parents, aspect constraints and monitor-aware placement. Check backend capabilities before requesting optional operations.
+* Added [Core directories, host information and file I/O](../Modules/Core.md#find-a-settings-directory) with bounded byte and UTF-8 reads and optional atomic file replacement.
+* Added [renderer initialization diagnostics](../Modules/Renderer.md#diagnose-initialization) with explicit failures, automatic fallback reasons and available device information. The system viewer also builds without Renderer.
+* Added optional [DataFormats](../Modules/DataFormats.md) for JSON, a YAML configuration subset, typed TOML and streaming CSV/TSV. Enable `DUNE_DATA_FORMATS` and link `Dune::DataFormats`. The built-in codecs can be disabled independently.
 
 * Added [automatic renderer selection and discovery](../Modules/Renderer.md#choosing-a-backend) with `RendererBackend::Auto`, `Renderer::IsBackendSupported` and `Renderer::AvailableBackends`. Both constructors still default to Software. Existing enum values are unchanged. Add `Auto` to exhaustive switches over backend requests. `GetCapabilities().backend` always reports the concrete implementation.
+
+### Upgrading from 1.0
+
+Rebuild clients and libraries together. `EventKey` preserves its original five aggregate arguments, including both native codes. New fields affect structured bindings and the layouts of event, input and capability types. Update exhaustive event visitors for `EventWindowRedraw`, `EventWindowExposed`, `EventWindowMinimized` and `EventWindowRestored`. Committed text still arrives separately. Existing applications can keep using `WaitEvent` and `PollEvent`.
+
+On Linux, CMake discovers GIO for the [file chooser portal](../Backends/Window.md#native-dialogs) when available. Static consumers of a portal-enabled Window build need the same development package. A build without GIO or a session without the required portal returns `Unsupported` for the unavailable dialog. DataFormats defaults to off and adds no parser package requirement.
 
 ## 1.0.0 · 2026-12-25
 

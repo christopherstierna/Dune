@@ -370,7 +370,11 @@ void TestText() {
     const auto result = LayoutText(text, style);
     CHECK(!result && result.error().Code() == error);
   };
-  CHECK(!LayoutText(""));
+#if defined(__APPLE__) || defined(_WIN32) || defined(DUNE_TEST_PANGO)
+  CHECK(LayoutText(""));
+#else
+  reject("", {}, ErrorCode::Unsupported);
+#endif
   CHECK(!LayoutText("x", { .pixelSize = 0 }));
   reject("x", { .height = 16385 }, ErrorCode::LimitExceeded);
   reject("x", { .width = 16384, .height = 2049 }, ErrorCode::LimitExceeded);
@@ -1466,6 +1470,8 @@ Texture TestPresentation(Window &window, RendererBackend backend) {
   Renderer renderer = backend == RendererBackend::Software ? Renderer{ window } : Renderer{ window, backend };
   const auto caps = renderer.GetCapabilities();
   CHECK(caps.presentation);
+  const auto info = renderer.Diagnostics();
+  CHECK(info.requested == backend && info.backend == caps.backend && info.windowAttached);
   if (backend == RendererBackend::Auto) {
     // Offscreen availability does not guarantee presentation on this particular surface.
     CHECK(caps.backend == preferredBackend || caps.backend == RendererBackend::Software);
@@ -1515,7 +1521,9 @@ int main(int argc, char **argv) {
     // An outstanding texture may retain its device. It must not keep the
     // old swapchain attached to the window after its renderer is destroyed.
     auto previous = TestPresentation(window, backend);
-    Renderer replacement{ window, backend };
+    auto created = Renderer::TryCreate(window, backend);
+    CHECK(created && created->Diagnostics().windowAttached);
+    Renderer replacement = std::move(*created);
     CHECK(!replacement.ReadPixels(previous));
     replacement.BeginFrame();
     replacement.Clear(Color::Blue);

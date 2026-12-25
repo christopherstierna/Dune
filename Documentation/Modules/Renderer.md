@@ -33,7 +33,8 @@ This offscreen example needs no window or display connection. Replace the first 
 | [The Crossing](../../Examples/Renderer/Showcase.cpp) | Explore an animated composition. Press 1, 2 and 3 to see the layers. [Controls and export](../../Examples/README.md#the-crossing). |
 | [Window](../../Examples/Renderer/Window.cpp) | Pass `--list-backends` to check availability or `--auto` to open a window and print the selected backend. |
 | [TextureSampling](../../Examples/Renderer/TextureSampling.cpp) | Pass `sheet.qoi` for a comparison of addressing and filtering, or `--metal sheet.qoi` on a supported Mac. |
-| [Webcam](../../Examples/Renderer/Webcam.cpp) | [Show live video](Camera.md#show-live-video) with a single texture and preserve the aspect ratio as the window resizes. |
+| [Photo](../../Examples/Renderer/Photo.cpp) | Make a [thumbnail](#cpu-image-processing) on the CPU and inspect its histogram. |
+| [Webcam](../../Examples/Renderer/Webcam.cpp) | [Show live video](Camera.md#show-live-video) with a single texture. Press F to cycle CPU filters. |
 | [Camera](../../Examples/Renderer/Camera.cpp) | [Capture a frame](Camera.md) to an `Image` and save or display it. |
 | [Font](../../Examples/Renderer/Font.cpp) | [Choose a system font](#system-fonts-and-font-picking), load a private face or export a text sample. |
 
@@ -54,6 +55,33 @@ if (caps.backend == dune::RendererBackend::Software) {
 For a settings menu, use `dune::Renderer::AvailableBackends()` to list concrete implementations in declaration order, starting with Software. To check a single option, use `dune::Renderer::IsBackendSupported(dune::RendererBackend::Vulkan)`. Unknown values return false. `Auto` is always supported as a selection policy and is omitted from the list.
 
 GPU checks create and release a 1 × 1 offscreen renderer. They can compile shaders and query drivers. Run them when opening the settings menu and keep the result until you need to refresh it. The snapshot cannot predict [presentation support](../Backends/Renderer.md#native-compute-backends), larger surface limits or future device loss. You can construct an automatic renderer without probing first.
+
+## Diagnose initialization
+
+Use [Renderer::ProbeBackend](../../Include/Dune/Renderer.hpp) for an owned report from a temporary 1 × 1 offscreen renderer. For the actual surface, `Renderer::TryCreate` takes the same arguments as either constructor and returns `std::expected<Renderer, Error>`. Explicit requests stay strict. The factory reports `Unsupported` for a missing implementation, `InvalidArgument` for bad options or dimensions, `InvalidState` for a moved-from window and `Platform` for a native failure. Allocation failure can still throw.
+
+```cpp
+// Include <Dune/Renderer.hpp> and <iostream>. This probe requires no display.
+auto probe = dune::Renderer::ProbeBackend(dune::RendererBackend::Auto);
+if (!probe) {
+  std::cerr << probe.error().Message() << '\n';
+} else {
+  if (probe->fallback) {
+    std::cerr << probe->fallback->reason.Message() << '\n';
+  }
+  std::cout << probe->device.name.value_or("No adapter name") << '\n';
+}
+```
+
+Call `renderer.Diagnostics()` on the renderer's thread to inspect the existing device. The result owns the original `requested` policy and actual `backend`. After an automatic retry, `fallback` identifies the failed GPU backend and contains its `Error`. The selection and warning still occur once, during construction. Adapter `name`, `vendor` and `driverVersion` are optional and absent for Software. Vulkan driver versions are raw decimal values whose encoding varies by vendor. See the [backend matrix](../Backends/Renderer.md).
+
+`windowAttached` distinguishes a window target from an offscreen probe. Check `EndFrame()` separately for presentation errors. The [system information viewer](../../Examples/Window/SystemInfo.cpp) prints selection details, including unavailable fields. Pass `--metal`, `--direct2d`, `--vulkan` or `--software` to test an explicit request. On a desktop, add `--window` to submit a live frame and close the window when done.
+
+```sh
+cmake --preset renderer
+cmake --build --preset renderer --target DuneWindowSystemInfo
+Build/Presets/renderer/Examples/DuneWindowSystemInfo
+```
 
 ## The Crossing
 
@@ -125,6 +153,55 @@ Use `PushAlphaMask(texture)` to multiply coverage by the alpha of a texture matc
 On supporting window backends `SetVsync(false)` requests presentation without a vertical wait between frames. The compositor can still throttle presentation. `SetMultisampling(true)` during a frame enables four hardware shape coverage samples on supported Metal devices. It resolves a coverage mask before one center color evaluation. Sprites still use the selected texture filter. `SetAntialiasing` provides portable four-point coverage.
 
 Compile trusted Metal function bodies with `CreateShader` between frames. The function returns a `float4` and receives straight working-space `color`, framebuffer `pixel`, shape-space `local`, four `uniforms` vectors and a read-only `image` for the first sampled texture level. A non-sprite uses a fallback texel. Direct2D and Vulkan with shaderc accept an HLSL function body returning `float4` with the same `color`, `pixel`, `local` and `uniforms` names. Use `unpackColor(image[y * sourceSize.x + x])` for an HLSL texture lookup. Keep texture reads in range. Color runs after tinting and before coverage and compositing. `SetShader` copies parameters during a frame and `ResetShader` restores normal paint. Do not compile untrusted input. Check errors and `customShaders`. [Effects](../../Examples/Renderer/Effects.cpp) also works without programmable hardware.
+
+## CPU image processing
+
+Link `Dune::Renderer` and include [Image.hpp](../../Include/Dune/Renderer/Image.hpp). These edits work on ordinary RGBA pixels without a window, renderer instance or GPU. They return an independent image in `std::expected<Image, Error>`. The original stays available on success and failure.
+
+The [Photo example](../../Examples/Renderer/Photo.cpp) takes a centered square crop, resizes it to 160 × 160, turns it clockwise, adjusts the tones and sharpens the result. Run it without arguments for a generated color chart. Supply an input and a destination to save a thumbnail. [SaveQoi](#import-and-typography) replaces an existing destination.
+
+```sh
+cmake --preset renderer
+cmake --build --preset renderer --target DuneRendererPhoto
+Build/Presets/renderer/Examples/DuneRendererPhoto
+Build/Presets/renderer/Examples/DuneRendererPhoto Tests/Fixtures/Images/Chunks.qoi Build/Thumbnail.qoi
+```
+
+For example, reduce two opaque pixels to one and count its red value. Linear-light interpolation gives sRGB byte 188 for the midpoint between black and white.
+
+```cpp
+#include <iostream>
+#include <Dune/Renderer/Image.hpp>
+
+int main() {
+  dune::Image pair{ { 2, 1 }, dune::Color::Black };
+  pair.At({ 1, 0 }) = dune::Color::White;
+  auto midpoint = pair.Resized({ 1, 1 });
+  if (!midpoint) {
+    std::cerr << midpoint.error().Message() << '\n';
+    return 1;
+  }
+  std::cout << midpoint->Histogram().red[188] << '\n'; // 1
+}
+```
+
+| Edit | Sampling, color and alpha rules |
+| --- | --- |
+| `Cropped({x,y,width,height})` | Copy the half-open rectangle in pixels, including hidden RGB. It must fit entirely inside the source. |
+| `Flipped(FlipAxis::Horizontal)` | Mirror left to right. Use `Vertical` to exchange the top and bottom. All four bytes move together. |
+| `Resized({width,height})` | Map pixel centers to the source with clamped edges. The default `ImageFilter::Linear` blends the four nearest samples in premultiplied linear light. Choose `ImageFilter::Nearest` to copy one exact pixel. For large reductions, blur the source first to reduce aliasing. |
+| `Rotated(radians)` | Rotate clockwise about the center and expand to the enclosing integer size. Use the same filter choices as resize, with transparent black outside the source. Angles within 0.000001 radians of a multiple of 90° preserve exact pixel bytes. |
+| `Grayscale()` | Compute luminance from linear RGB with weights 0.2126, 0.7152 and 0.0722, then encode to sRGB. Preserve alpha. |
+| `Adjusted({.brightness = .05f, .contrast = 1.2f, .gamma = 1.1f})` | On each normalized straight sRGB channel, scale around 0.5 by contrast, add brightness, clamp to [0,1] and raise to the power 1/gamma. Preserve alpha. Brightness is in [-1,1], contrast is nonnegative, gamma is positive and all three are finite. |
+| `Convolved(weights, {width,height})` | Supply one finite float per tap, row-major, with odd sides from 1 to 15. The first coefficient samples the bottom-right neighbor of the centered footprint. Edges clamp. Weights are unnormalized. Clamp the final linear RGB sum before converting to sRGB. |
+| `Sharpened(amount)` | Add the center's difference from each of its four axial neighbors, scaled by a finite amount in [0,8]. The default is 1. The convolution edge and alpha rules apply. |
+| `Histogram()` | Return 256 counts per channel as `red`, `green`, `blue` and `alpha`. Count all pixels, including RGB under zero alpha. An empty image has all-zero bins. |
+
+Convolution and sharpening keep the center pixel's opacity. Before weighting each neighbor, blend its linear RGB over the center RGB using the neighbor's opacity. A fully transparent neighbor therefore contributes the center color, preventing hidden RGB from bleeding into visible pixels. For a blur that also softens the alpha boundary, use [Blurred](#color-masks-and-effects).
+
+The new image-producing operations check the default [image limits](#import-and-typography) before allocating output. Invalid parameters or empty input give `InvalidArgument`. An output beyond 16,384 pixels on either axis or 33,554,432 pixels total gives `LimitExceeded`. Scratch space is constant. Runtime is linear in output pixels, multiplied by the number of taps for convolution. Histograms scan the source once.
+
+In the [webcam preview](../../Examples/Renderer/Webcam.hpp), press F to cycle through mirror, grayscale, contrast, sharpen and the original frame. These filters operate on the captured image before texture upload. On high-resolution feeds, expensive filters can lower the preview frame rate. The preview does not save images.
 
 ## Texture sampling
 
@@ -221,7 +298,7 @@ The Pango backend has no native picker. `PickFont` returns `Unsupported` there. 
 
 ### Text layout
 
-`LayoutText` takes nonempty UTF-8 and returns a reusable paragraph. Specify an installed font name in `TextStyle::fontName` or provide borrowed TTF, OTF or collection bytes as `fontData`. The layout retains what it needs. Use a zero-based `faceIndex` with a collection. `FaceCount()` reports its size. CoreText, DirectWrite and optional Pango have different [version requirements](../Backends/Renderer.md#codecs-and-text). Missing installed fonts use system fallback. Native shaping handles script direction, combining marks, kerning and ligatures. The `kerning` and `ligatures` fields control optional features, subject to font and script support.
+`LayoutText` takes UTF-8 without embedded NUL and returns a reusable paragraph. Specify an installed font name in `TextStyle::fontName` or provide borrowed TTF, OTF or collection bytes as `fontData`. The layout retains what it needs. Use a zero-based `faceIndex` with a collection. `FaceCount()` reports its size. CoreText, DirectWrite and optional Pango have different [version requirements](../Backends/Renderer.md#codecs-and-text). Missing installed fonts use system fallback. Native shaping handles script direction, combining marks, kerning and ligatures. The `kerning` and `ligatures` fields control optional features, subject to font and script support.
 
 Set `pixelSize` to the em height in physical pixels. A nonzero `width` enables wrapping. A nonzero `height` sets the exact bitmap height. A paragraph too tall for the box returns `InvalidArgument`. Omitting either dimension uses its measured value.
 
@@ -240,7 +317,42 @@ if (label) {
 
 `Metrics()` returns the primary font's ascent, descent, suggested line gap, cap height and x-height in pixels. Use `CharacterPosition` to locate a specific line because fallback glyphs and added spacing can change its baseline. On Windows, explicit line spacing selects a uniform advance based on the primary font. Windows rasterization draws grayscale coverage to a software bitmap and applies the requested color. Neither measurement nor rasterization requires a window. Upload a rasterized image once and reuse the texture until text, scale or style changes.
 
-Keep a layout and its aliases on one thread. A single layout accepts up to 1 MiB UTF-8, 32 MiB font data, 4096 bytes each for the font name and style, and 4096-pixel em size. Raster area is limited to the default image pixel and dimension budgets. Text must be nonempty and fit the constrained frame. Tight typographic extents may clip overhanging glyphs. No font files ship with Dune.
+Keep a layout and its aliases on one thread. A single layout accepts up to 1 MiB UTF-8, 32 MiB font data, 4096 bytes each for the font name and style, and 4096-pixel em size. Raster area is limited to the default image pixel and dimension budgets. Text must fit the constrained frame. Tight typographic extents may clip overhanging glyphs. No font files ship with Dune.
+
+### Editing geometry
+
+Use [TextLayout](../Reference/Renderer/Text.md#textlayout) with a [Core text buffer](TextBuffer.md) to keep selection in **UTF-8 byte offsets**. Build a layout after each edit or wrap-width change. Keep that layout for mouse movement, caret movement and drawing. The first editing query builds a geometry cache shared by copies of that layout. Keep the layout and its copies on the same thread.
+
+`LayoutText("")` gives one editable line, no glyphs and a transparent raster. A final line break produces another editable line. `Lines()` returns borrowed visual lines in top-to-bottom order. Each line provides a half-open byte range excluding its line terminator, typographic bounds and a baseline. A soft wrap shares the same offset between the adjacent lines. A hard break leaves a gap for its UTF-8 bytes.
+
+The following program needs `Dune::Renderer` with a [text backend](../Backends/Renderer.md#codecs-and-text). It runs without a window. The caret advances past the base letter and its combining accent to byte 3. The second line starts at byte 4.
+
+```cpp
+#include <iostream>
+
+#include <Dune/Renderer/Text.hpp>
+
+int main() {
+  using namespace dune;
+  auto layout = LayoutText("e\u0301\nDune", { .width = 240 });
+  if (!layout) {
+    std::cerr << layout.error().Message() << '\n';
+    return 1;
+  }
+  auto next = layout->MoveCaret({}, CaretDirection::Right);
+  if (!next || layout->Lines().size() != 2) {
+    return 1;
+  }
+  std::cout << next->offset << ' ' << layout->Lines()[1].start << '\n';
+}
+```
+
+* `ToUtf8(index)` converts UTF-16 code units to UTF-8 bytes. `ToUtf16(offset)` reverses that conversion. Both include the end of the string and reject out-of-range indices, split UTF-8 scalars or split surrogate pairs. These conversions work at **scalar** boundaries. Editing methods require **grapheme** boundaries, keeping a combining sequence or joined emoji together. Invalid editing positions return `std::nullopt`.
+* `HitTestUtf8(point)` returns the nearest valid `TextCaret`. Convert logical pointer coordinates to layout pixels, subtract the drawing origin and account for scrolling first. The point must lie in the half-open pixel box. Vertical padding maps to the closest line.
+* Keep both fields of `TextCaret`. At a soft wrap or change of direction, `{offset, true}` selects the preceding logical text's trailing edge and `{offset, false}` selects the following text's leading edge. If only one position exists both resolve to it. `MoveCaret` follows visual stops from left to right across each line, then onto the next line. Left reverses that order. Coincident positions on a line are skipped and movement stops at the outer edges. Use the buffer's logical navigation when reading order matters.
+* `CaretBounds(caret)` returns a one-pixel-wide insertion rectangle. `SelectionRects(anchor, caret)` accepts byte offsets in either order and returns owned rectangles sorted by row and x. A selection across mixed right-to-left and left-to-right runs can yield several rectangles per row. A selected line break has a one-pixel marker. Equal offsets yield no rectangles. Clip highlights and carets to the editor viewport. Typographic bounds may extend slightly outside the raster, including the caret after the last glyph.
+
+Run [DuneRendererEditor](../../Examples/Renderer/Editor.cpp) for the complete event loop. See [TextEditing tests](../../Tests/TextEditing.cpp) for reversed selections, empty paragraphs, bidirectional runs and wrap affinity. If the text backend is unavailable, `LayoutText` reports `Unsupported`. The Core buffer remains usable.
 
 ### Variations, effects and atlases
 
@@ -276,8 +388,10 @@ The default page is 1,024 × 1,024 pixels and the default entry limit is 4,096. 
 | Portable coverage, sampling, composition | [Software.cpp](../../Source/Renderer/Software.cpp) |
 | Apple GPU commands and matching shader equations | [Metal.mm](../../Source/Renderer/Metal.mm) |
 | Image budgets, stream and memory loading, text validation | [Image.cpp](../../Source/Renderer/Image.cpp) |
+| CPU geometry, convolution, tone adjustments and histograms | [ImageProcessing.cpp](../../Source/Renderer/ImageProcessing.cpp), [reference tests](../../Tests/ImageProcessing.cpp) |
 | Portable QOI import and output | [Qoi.cpp](../../Source/Renderer/Qoi.cpp) |
 | ImageIO, CoreText and software layer | [AppKit.mm](../../Source/Renderer/AppKit.mm) |
+| Editing geometry and Unicode offsets | [TextEditing.cpp](../../Source/Renderer/TextEditing.cpp), [native edge map](../../Source/Renderer/TextEditing.hpp) |
 | Text contracts, installed face matching and effects | [Text.cpp](../../Source/Renderer/Text.cpp), [SystemFonts.hpp](../../Source/Renderer/SystemFonts.hpp) |
 | Linux Pango, HarfBuzz and Cairo | [Pango.cpp](../../Source/Renderer/Pango.cpp) |
 | Windows text layout and software bitmap rendering | [DirectWrite.cpp](../../Source/Renderer/DirectWrite.cpp) |

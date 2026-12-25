@@ -10,25 +10,46 @@ Build/Presets/renderer/Examples/DuneRendererWindow
 
 Use `DuneExamples` to build every enabled example. Direct CMake builds need `DUNE_BUILD_EXAMPLES=ON`. Executables go in `Examples` under the build directory, with a configuration subdirectory for multi-config generators. Windows shared builds use `Bin` alongside the DLLs.
 
+## Core, settings and system information
+
+| Target | Source | Try it |
+| --- | --- | --- |
+| DuneCoreEditing | [Editing](Core/Editing.cpp) | Replace a selection, undo, redo and select a complete emoji in a UTF-8 buffer without a window. |
+| DuneCoreSimulation | [Simulation](Core/Simulation.cpp) | Compare one second at 125 and 50 fps. Both runs take 100 fixed steps and count four timer pulses. |
+| DuneCoreSettings | [Settings](Core/Settings.cpp) | Run with the core preset to print a settings path. `--save` creates the directory, replaces the example file and reads it back. |
+| DuneWindowSystemInfo | [SystemInfo](Window/SystemInfo.cpp) | Prints OS and Window backend information. With Renderer enabled, inspect the offscreen backend and fallback reason. Add `--window` for live capabilities and a presentation check. |
+| DuneDataFormatsSettings | [Settings](DataFormats/Settings.cpp) | Use the formats preset. Edit three documents and convert CSV to TSV. Pass a new directory to save and reload the settings. |
+
+See the [application guide](../Documentation/README.md#recipes) for build commands and expected results.
+
 ## Windows and input
 
 | Target | Source | Try it |
 | --- | --- | --- |
 | DuneWindowBasicWindow | [BasicWindow](Window/BasicWindow.cpp) | Close the window to end a blocking loop. |
+| DuneWindowAnimation | [Animation](Window/Animation.cpp) | Watch a marker move in the title bar on timed redraws. Space pauses or resumes. |
+| DuneWindowFileBrowser | [FileBrowser](Window/FileBrowser.cpp) | O opens a file, M selects multiple files, S chooses a save path, D selects a directory. Only prints paths or cancellation. |
+| DuneInputShortcuts | [Shortcuts](Input/Shortcuts.cpp) | Compare logical keys with physical positions. F2 rebinds movement. Try Command+S or Ctrl+S. |
 | DuneWindowDisplays | [Displays](Window/Displays.cpp) | List displays and modes. Use `--watch` for changes, F for fullscreen, Q to quit. Use `--exclusive WIDTH HEIGHT` only for an intentional mode switch. |
-| DuneWindowMultipleWindows | [MultipleWindows](Window/MultipleWindows.cpp) | Compare cursors, icons and touch or pen events in two windows. Press R to reset an icon and F to focus the other window. |
+| DuneWindowMultipleWindows | [MultipleWindows](Window/MultipleWindows.cpp) | Compare cursors, icons and touch or pen events in two windows. Press R to reset an icon and F to focus the other window. C centers, P restores, A and U constrain or release resizing, T toggles parenting. |
 | DuneInputTextInput | [TextInput](Input/TextInput.cpp) | Compare pre-edit updates, cancellation and committed text. Drop local files where supported. Ctrl or Command with C replaces the clipboard with sample text. V with the same modifier checks the byte count and match. |
-| DuneInputPointerModes | [PointerModes](Input/PointerModes.cpp) | Press R for relative input, C for confinement, D for decorations and O for opacity. Escape releases the pointer. Q exits. |
+| DuneInputPointerModes | [PointerModes](Input/PointerModes.cpp) | Press S to cycle cursor styles, R for relative input, C for confinement, D for decorations and O for opacity. Escape releases the pointer. Q exits. |
 | DuneInputGamepad | [Gamepad](Input/Gamepad.cpp) | Connect a gamepad, move the left stick and press the lower face button. Add `--vibrate` for a short pulse on supported devices. |
 
 ## Renderer
 
+CustomFrame and Editor require a [text engine](../Documentation/Backends/Renderer.md). Pass `--once` to either to draw one frame and exit.
+
 | Target | Source | Try it |
 | --- | --- | --- |
+| DuneRendererCustomFrame | [CustomFrame](Renderer/CustomFrame.cpp) | Drag the title bar, resize from an edge or corner, click the center for the next cursor and use the red button or Escape to exit. |
+| DuneRendererEditor | [Editor](Renderer/Editor.cpp) | Select with the pointer or Shift+arrows, type, paste and undo. IME previews appear below the caret. Undo or widen the window if the layout limit is exceeded. |
 | DuneRendererWindow | [Window](Renderer/Window.cpp) | Use `--list-backends` to check offscreen support, then `--auto` to open a window and print the selected backend. Move the light with the mouse. Click to toggle antialiasing. |
 | DuneRendererShowcase | [The Crossing](Renderer/Showcase.cpp) | Explore a [layered, animated landscape](#the-crossing) or save a headless frame. |
-| DuneRendererWebcam | [Webcam](Renderer/Webcam.cpp) · [Drawing loop](Renderer/Webcam.hpp) | Run without arguments for live video. Resize the window or press Escape to exit. |
-| DuneRendererCamera | [Camera](Renderer/Camera.cpp) | List video inputs, preview a live feed or export a frame. [Options below](#fonts-and-webcams). |
+| DuneRendererPhoto | [Photo](Renderer/Photo.cpp) | Run without arguments to make a 160 × 160 thumbnail of a generated chart and print histogram counts. Pass `input-image Build/Thumb.qoi` to [process a photo](../Documentation/Modules/Renderer.md#cpu-image-processing) without a window or camera. |
+| DuneRendererCameraDevices | [CameraDevices](Renderer/CameraDevices.cpp) | List camera IDs or use `--watch` to [monitor changes](../Documentation/Modules/Devices.md#watch-a-device-list) every two seconds. Ctrl+C stops the inspector. Adding `--modes` can open cameras and request permission. |
+| DuneRendererWebcam | [Webcam](Renderer/Webcam.cpp) · [Drawing loop](Renderer/Webcam.hpp) | **Opens the default camera** on launch. Press F to change filters or Escape to exit. |
+| DuneRendererCamera | [Camera](Renderer/Camera.cpp) | Use `--list` for video inputs. [Other options](#fonts-and-webcams) access the camera to inspect modes, configure a preview, adjust controls or export a frame. |
 | DuneRendererFont | [Font](Renderer/Font.cpp) | List and select installed fonts, measure text or load a private font file. [Options below](#fonts-and-webcams). |
 | DuneRendererBlendModes | [BlendModes](Renderer/BlendModes.cpp) | Click to cycle through 13 modes over a checkerboard. Use `--once` to render each once and exit. Add `--metal` on a supported Mac. |
 | DuneRendererEffects | [Effects](Renderer/Effects.cpp) | Offscreen eclipse with blur, mask, instances, pixel scaling and a multi-contour fill. Add `--metal` for native coverage and a shader. Optional final QOI filename. |
@@ -40,8 +61,11 @@ Window, Showcase, BlendModes, Effects and TextureSampling accept `--auto` as the
 
 ### Fonts and webcams
 
-* **Webcam** — Opens the default camera and fits the video to the window without stretching or cropping. The preview uses Metal on macOS and software elsewhere. Add `--once` to present a single frame and exit. Both modes can request camera permission. Neither writes a file.
-* **Camera** — `--list` prints device names and IDs. Use `--preview` for a live window or `--save Build/Frame.qoi` for one image. Append a quoted device ID to select it. Opening can request permission. See [camera setup](../Documentation/Modules/Camera.md) and [image formats](../Documentation/Backends/Renderer.md#codecs-and-text) for PNG and WebP support.
+* **Webcam** — The [live preview](../Documentation/Modules/Camera.md#show-live-video) fits video to the window without stretching or cropping. Press F to cycle through mirror, grayscale, contrast, sharpen and the original frame. The preview uses Metal on macOS and software elsewhere. Add `--once` to present a single frame and exit. Both modes can request camera permission. Neither writes a file.
+* **Camera** — `--list` prints device names and IDs. Append a quoted ID to any command below to select that camera. These commands can request **camera access**.
+  * Use `--preview` for a live window or `--save Build/Frame.qoi` for one image. See [camera setup](../Documentation/Modules/Camera.md#platform-setup-and-limits) and [image formats](../Documentation/Backends/Renderer.md#codecs-and-text) for PNG and WebP support.
+  * Use `--modes` to probe [capture modes](../Documentation/Modules/Camera.md#choose-a-mode). Run `--configure 1280 720 30` to compare the requested and negotiated settings in a preview. Use `--exact 1280 720 30` to require a match.
+  * Use `--controls` to inspect [camera controls](../Documentation/Modules/Camera.md#camera-controls). Type `q` to exit unchanged or enter a control number and value. The example tries to restore the previous value. A disconnect or error can leave the setting changed.
 * **Font** — `--list` reports family and style names. Pass `--system "Family" "Style" Build/Label.qoi` using an installed pair. On macOS and Windows `--pick Build/Label.qoi` opens a dialog. For private font files, pass a path and optional zero-based face number. For a variable font, append a coordinate and output file, for example `0 wght=600 Build/Label.qoi`.
 
 Use an existing output directory. Saving replaces any file at the chosen path.
@@ -52,10 +76,25 @@ Use an existing output directory. Saving replaces any file at the chosen path.
 | --- | --- | --- |
 | DuneAudioStreamPlayback | [StreamPlayback](Audio/StreamPlayback.cpp) | Pass a local file for background playback through a mixer at 48 kHz. Uses windowed sinc and retries a lost output. |
 | DuneAudioOfflineMix | [OfflineMix](Audio/OfflineMix.cpp) | Process samples in memory without an output device. |
+| DuneAudioExport | [Export](Audio/Export.cpp) | Pass `Build/Echo.wav` to [save and reopen](../Documentation/Modules/AudioWriter.md) a one-second stereo delay offline. The file is replaced. See [other encoders](../Documentation/Modules/AudioWriter.md#other-encoders) for `.flac`, `.ogg` and `.opus` support. |
+| DuneAudioDevices | [Devices](Audio/Devices.cpp) | List inputs, outputs and formats without recording. Use `--watch` to [monitor changes](../Documentation/Modules/Audio.md#device-discovery-and-hotplug) once per second. Ctrl+C stops the inspector. |
+| DuneAudioRecorder | [Recorder](Audio/Recorder.cpp) | Run without arguments for usage. `--record Build/Take.wav` **opens the microphone** and replaces the file with [five seconds of mono 24-bit WAVE](../Documentation/Modules/AudioWriter.md#record-five-seconds). Append a quoted input ID to choose a device. |
 | DuneMathProjection | [Projection](Math/Projection.cpp) | Project a point, unproject a picking ray and find its first intersection with a box. |
 | DuneAnimationKeyframes | [Keyframes](Animation/Keyframes.cpp) | Sample a timed track. |
 
 Keyframes uses Core alone. The other programs in this group use the Audio or Math preset.
+
+## Synchronize audio and video
+
+[DuneMediaSync](Media/Sync.cpp) links Audio and Renderer. Its default run [matches simulated video timestamps to audio samples](../Documentation/Modules/Devices.md#match-a-video-frame-to-audio) without opening devices.
+
+```sh
+cmake --preset all
+cmake --build --preset all --target DuneMediaSync
+Build/Presets/all/Examples/DuneMediaSync
+```
+
+The first video frame lands 96 samples into the audio block that starts at frame 480. Add `--live` only for a five-second measurement with **both the camera and microphone**. The program reports matches, timing and losses without saving the captured media.
 
 ## Native graphics
 

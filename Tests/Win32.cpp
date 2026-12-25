@@ -21,6 +21,14 @@ int main() {
   CHECK(first.Capabilities().touch && first.Capabilities().pen);
   const auto handle = std::get<Win32Handle>(first.Handle()).window;
   const auto other = std::get<Win32Handle>(second.Handle()).window;
+  POINT point{ 40, 40 };
+  CHECK(ClientToScreen(handle, &point));
+  const auto location = MAKELPARAM(point.x, point.y);
+  CHECK(first.SetHitTest([](Point2f) { return HitTest::Drag; }));
+  CHECK(SendMessageW(handle, WM_NCHITTEST, 0, location) == HTCAPTION);
+  CHECK(first.SetHitTest([](Point2f) { return HitTest::ResizeBottomRight; }));
+  CHECK(SendMessageW(handle, WM_NCHITTEST, 0, location) == HTBOTTOMRIGHT);
+  CHECK(first.SetHitTest({}) && SendMessageW(handle, WM_NCHITTEST, 0, location) == HTCLIENT);
   CHECK(!first.Capabilities().opacity && second.Capabilities().opacity);
   CHECK(first.Capabilities().exclusiveFullscreen);
   // A hidden HWND cannot acquire a mode, even with valid dimensions.
@@ -79,4 +87,23 @@ int main() {
   }
   CHECK(commits == 3);
   CHECK(activations == 2);
+
+  // Keep the native VK and extended scan values alongside the portable
+  // identity. Repeat and release must not trigger the default shortcut.
+  SendMessageW(handle, WM_KEYDOWN, VK_ESCAPE, 1 | (1 << 16));
+  CHECK(first.Input().Pressed(Key::Escape) && first.Input().Pressed(PhysicalKey::Escape));
+  SendMessageW(handle, WM_KEYDOWN, VK_ESCAPE, 1 | (1 << 16) | (1 << 30));
+  SendMessageW(handle, WM_KEYUP, VK_ESCAPE, 1 | (1 << 16) | (1 << 30));
+  CHECK(!first.Input().Pressed(Key::Escape));
+  int transitions{};
+  while (auto event = PollEvent()) {
+    if (const auto *key = event.GetIf<EventKey>()) {
+      CHECK(key->scanCode == 1 && key->keyCode == VK_ESCAPE);
+      CHECK(key->key == Key::Escape && key->physical == PhysicalKey::Escape);
+      CHECK(key->pressed == (transitions < 2) && key->repeated == (transitions == 1));
+      CHECK(Shortcut{ Key::Escape, key->modifiers }.Matches(*key) == (transitions == 0));
+      ++transitions;
+    }
+  }
+  CHECK(transitions == 3);
 }
