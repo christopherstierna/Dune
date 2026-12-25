@@ -91,7 +91,7 @@ int main(int argc, char **argv) try {
     } else if (option == "--once") {
       once = true;
     } else {
-      std::cerr << "Usage: DuneRendererBlendModes [--metal | --vulkan | --direct2d | --software] [--once]\n";
+      std::cerr << "Usage: DuneRendererBlendModes [" << examples::backendOptions << "] [--once]\n";
       return 2;
     }
   }

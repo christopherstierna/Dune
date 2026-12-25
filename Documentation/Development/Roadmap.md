@@ -4,6 +4,14 @@ Updated 2026-12-25. Dune is a C++23 application framework. See [getting started]
 
 The version identifies the public API. The [native evidence](#native-evidence) table records what ran on each host. **Implemented** describes source coverage. **Passed** applies only to the named checks on the specified hardware. Native Windows, X11 and Wayland builds and runtime tests remain open. See [next work](#next-work-in-dependency-order).
 
+## Renderer selection and discovery
+
+[Auto and runtime discovery](../Modules/Renderer.md#choosing-a-backend) are implemented. On Apple silicon, the restricted process listed only Software and reported the Metal initialization error before successfully drawing offscreen with Software. With GPU access, the same example listed Software and Metal. A separate Vulkan SDK build listed Software, Metal and Vulkan in that order. Auto still selected Metal for the offscreen check.
+
+The macOS checks passed for core (3/3), renderer (10/10), all (13/13), shared (13/13), nine selected live renderer tests and six selected tests in the Vulkan build. The all-module suite needed macOS service access for FLAC conversion. Renderer, BackendSelection, Batching and offscreen Auto fallback passed under ASan+UBSan and TSan. Header checks, examples, installed static and shared consumers, Doxygen, formatting and targeted clang-tidy passed.
+
+Next, run [discovery and presentation checks](Verification.md#native-graphics) on Windows and both Linux protocols. Verify Direct2D swapchain cleanup on failed window attachment and Linux selection with and without Vulkan. Native Windows and Linux remain unverified. Offscreen support alone cannot establish window presentation support.
+
 ## 1.0 verification
 
 | Area | Evidence on Apple silicon, macOS |

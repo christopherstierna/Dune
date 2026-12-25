@@ -20,6 +20,10 @@ int main() {
     return 1;
   }
   dune::Renderer canvas{ dune::Size2u{ 16, 16 } };
+  if (!dune::Renderer::IsBackendSupported(dune::RendererBackend::Auto) ||
+      canvas.GetCapabilities().backend != dune::RendererBackend::Software) {
+    return 1;
+  }
   dune::AudioMixer mixer;
   const dune::AudioBuffer pulse{ 24000, { { 1, -1 }, { 0, 0 } } };
   auto &voice = mixer.CreateBus().AddSound(pulse.Resampled(mixer.SampleRate()));

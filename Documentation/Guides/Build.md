@@ -101,6 +101,8 @@ The embedding project controls the toolchain and package policy before its first
 
 Window uses AppKit on macOS and Win32 on Windows. Linux builds select X11 if Xlib development files are present, otherwise Wayland. To target a particular protocol, use the advanced Linux setting `-DDUNE_WINDOW_BACKEND=X11` or `-DDUNE_WINDOW_BACKEND=Wayland`. Use a separate build directory per protocol. Desktop access is only needed for windowing and live tests. Building and linking Dune never opens a device or display.
 
+With Renderer enabled, Dune always builds Software. It links Metal from the macOS SDK or Direct2D and D3D11 from the Windows SDK. On Linux, [CMake](../../CMake/RendererGpu.cmake) looks for Vulkan 1.1 and `glslc` to build the embedded shaders. Without either, the normal Linux build includes only Software. An optional shaderc library enables custom Vulkan shaders. A Vulkan-enabled binary still needs its linked loader at startup. [Runtime selection and discovery](../Modules/Renderer.md#choosing-a-backend) take place after the application starts.
+
 The [manifest features](../../vcpkg.json) describe packages to provision ahead of time. Enabling Renderer or Audio automatically searches for its dependencies. Disabled modules skip their searches. Existing installations outside vcpkg can be supplied through `CMAKE_PREFIX_PATH` or the directories `STB_INCLUDE_DIR` and `MINIAUDIO_INCLUDE_DIR` containing the corresponding headers.
 
 | Configuration | Manifest feature | Discovery |

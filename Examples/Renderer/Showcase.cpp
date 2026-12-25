@@ -33,7 +33,7 @@ void Run(RendererBackend backend, bool once) {
       if (report.Elapsed().count() >= 1) {
         const auto fps = static_cast<unsigned>(frames / report.Restart().count() + .5);
         const auto stats = canvas.Statistics();
-        const auto name = examples::BackendName(backend);
+        const auto name = examples::BackendName(canvas.GetCapabilities().backend);
         Require(window.SetTitle(std::string{ "The Crossing   |   " } + name + "   |   " +
                                 std::to_string(fps) + " fps   |   " + std::to_string(stats.draws) +
                                 " draws   |   1-3 layers, click to pause"));
@@ -76,8 +76,8 @@ int main(int argc, char **argv) try {
         return 2;
       }
     } else {
-      std::cerr << "Usage: DuneRendererShowcase [--metal | --vulkan | --direct2d | --software] [--once | "
-                   "--save frame.qoi]\n";
+      std::cerr << "Usage: DuneRendererShowcase [" << examples::backendOptions
+                << "] [--once | --save frame.qoi]\n";
       return 2;
     }
   }

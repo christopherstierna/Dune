@@ -149,7 +149,8 @@ void InFlight(Renderer &renderer) {
   renderer.Clear(Color::Transparent);
   Sprite point{ source };
   for (unsigned i = 0; i < 1100; ++i) {
-    point.position = { static_cast<float>(i % 240), static_cast<float>(i / 240) };
+    const unsigned row = i / 240;
+    point.position = { static_cast<float>(i % 240), static_cast<float>(row) };
     point.tint = i % 2 ? Color::Blue : Color::Green;
     renderer.Draw(point);
     renderer.FlushBatch();
@@ -172,7 +173,8 @@ void InFlight(Renderer &renderer) {
 int main(int argc, char **argv) {
   const auto backend = argc > 1 ? examples::Backend(argv[1]).value() : RendererBackend::Software;
   Renderer renderer{ Size2u{ 240, 32 }, backend };
-  CHECK((renderer.GetCapabilities().maxBatchDraws > 1) == (backend != RendererBackend::Software));
+  const auto caps = renderer.GetCapabilities();
+  CHECK((caps.maxBatchDraws > 1) == (caps.backend != RendererBackend::Software));
   try {
     renderer.FlushBatch();
     CHECK(false);

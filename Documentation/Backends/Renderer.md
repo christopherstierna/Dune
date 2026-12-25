@@ -4,6 +4,8 @@ See the [renderer guide](../Modules/Renderer.md) for coordinates, ownership and 
 
 | Feature | Software | Metal | Direct2D + D3D11 | Vulkan |
 | --- | --- | --- | --- | --- |
+| [Runtime discovery](../Modules/Renderer.md#choosing-a-backend) | Always available | Tested on macOS | Source only | Tested on macOS |
+| [Auto selection](../Modules/Renderer.md#choosing-a-backend) | Fallback tested offscreen on macOS | Preferred on macOS, tested | Preferred on Windows, unverified | Preferred on Linux, unverified |
 | Offscreen rendering | Tested on macOS | Tested | Source only | Tested on macOS |
 | Window presentation | AppKit smoke tested. Win32, X11 and Wayland code unverified on target. | AppKit smoke tested | Source only | Tested on macOS |
 | RGBA8 and [13 blend modes](../Modules/Renderer.md#blend-modes), including coverage-aware masks | Tested | Tested | Source only | Tested on macOS |
@@ -24,7 +26,7 @@ The portable CPU path has no graphics API requirement. AppKit software presentat
 
 Wayland passes a physical-size snapshot to the Window backend. It lazily allocates up to three premultiplied ARGB8888 shared memory buffers. Only a compositor release permits reuse. A resize during submission reports `InvalidArgument` for stale dimensions. Sustained backpressure can report `InvalidState` after 100 ms. Pump events and retry with a fresh frame. Renderer-side dispatch passed a syntax check. Native Linux compilation and runtime validation are pending.
 
-The Metal implementation requires Apple GPU family 4 or newer with tier 2 read-write textures and shared texture storage. It compiles built-in compute kernels at initialization. Hardware presentation converts into a premultiplied BGRA drawable. Texture dimensions are limited to 16,384 per axis, subject to device memory. No backend attempts an implicit fallback.
+The Metal implementation requires Apple GPU family 4 or newer with tier 2 read-write textures and shared texture storage. It compiles built-in compute kernels at initialization. Hardware presentation converts into a premultiplied BGRA drawable. Texture dimensions are limited to 16,384 per axis, subject to device memory. Only `RendererBackend::Auto` allows a retry with Software during construction.
 
 All rasterizers implement [styled strokes and path clips](../Modules/Renderer.md#styled-strokes-and-path-clips). Tests cover long lines and polygons entering the frame from far outside the viewport, signed dash offsets, closed seams, short segments, translucent overlap, clipping of sprites and antialiased shapes, stack limits and Metal geometry beyond the 4 KiB inline limit. Windows and Linux share the software implementation and await native testing.
 

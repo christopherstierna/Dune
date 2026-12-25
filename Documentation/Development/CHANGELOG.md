@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* Added [automatic renderer selection and discovery](../Modules/Renderer.md#choosing-a-backend) with `RendererBackend::Auto`, `Renderer::IsBackendSupported` and `Renderer::AvailableBackends`. Both constructors still default to Software. Existing enum values are unchanged. Add `Auto` to exhaustive switches over backend requests. `GetCapabilities().backend` always reports the concrete implementation.
+
 ## 1.0.0 · 2026-12-25
 
 Dune is a C++23 application framework. This version establishes the public source compatibility policy. See [native coverage](Roadmap.md#native-evidence) before targeting a platform.

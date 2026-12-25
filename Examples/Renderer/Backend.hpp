@@ -6,7 +6,12 @@
 #include <Dune/Renderer.hpp>
 
 namespace examples {
+inline constexpr std::string_view backendOptions = "--auto | --metal | --vulkan | --direct2d | --software";
+
 inline std::optional<dune::RendererBackend> Backend(std::string_view flag) {
+  if (flag == "--auto") {
+    return dune::RendererBackend::Auto;
+  }
   if (flag == "--metal") {
     return dune::RendererBackend::Metal;
   }
@@ -23,6 +28,8 @@ inline std::optional<dune::RendererBackend> Backend(std::string_view flag) {
 }
 inline const char *BackendName(dune::RendererBackend backend) {
   switch (backend) {
+  case dune::RendererBackend::Auto:
+    return "Auto";
   case dune::RendererBackend::Metal:
     return "Metal";
   case dune::RendererBackend::Direct2D:

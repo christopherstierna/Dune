@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include <Dune/Core/Transform.hpp>
 #include <Dune/Renderer/Camera.hpp>
@@ -25,12 +26,13 @@ struct GpuShader;
 /// @brief Immediate 2D drawing in physical pixels. No display required for offscreen use.
 /// @{
 
-/// Explicit implementation choice. Construction fails when the requested device is unavailable.
+/// A concrete implementation is required unless the caller opts into Auto.
 enum class RendererBackend {
   Software, ///< Portable CPU rasterization.
   Metal,    ///< Hardware compute pipeline on supported Macs.
   Direct2D, ///< Windows D3D11 compute with Direct2D presentation.
-  Vulkan    ///< Vulkan 1.1 compute with native swapchain presentation when built with the SDK.
+  Vulkan,   ///< Vulkan 1.1 compute with native swapchain presentation when built with the SDK.
+  Auto      ///< Try Metal on macOS, Direct2D on Windows or Vulkan on Linux, then Software.
 };
 /// Compositing in the selected renderer color space. Color blends from Multiply to Exclusion use
 /// source-over alpha and affect only the overlap of source and destination.
@@ -65,7 +67,7 @@ enum class TextureAddress : unsigned {
 };
 /// Runtime limits of this instance. Unsupported operations never select another backend.
 struct RendererCapabilities {
-  RendererBackend backend;                     ///< Selected implementation.
+  RendererBackend backend;                     ///< Actual implementation, never Auto.
   bool hardwareAccelerated;                    ///< Draws execute on the GPU.
   bool presentation;                           ///< Renderer is attached to a window.
   unsigned maxTextureDimension = 16384;        ///< Per axis, still subject to available memory.
@@ -280,6 +282,8 @@ struct DUNE_RENDERER_API Camera2D {
 /// Single-threaded rendering context. Construct, use and destroy window-bound
 /// renderers on the main thread. A frame cannot be nested. Invalid drawing parameters
 /// throw std::invalid_argument and sequencing errors throw std::logic_error.
+/// Both constructors default to Software. Auto reports a GPU initialization failure
+/// to stderr and retries with Software. Once constructed, a renderer never switches backend.
 /// @code
 /// dune::Renderer canvas{dune::Size2u{64, 64}};
 /// canvas.BeginFrame();
@@ -289,6 +293,14 @@ struct DUNE_RENDERER_API Camera2D {
 /// @endcode
 class DUNE_RENDERER_API Renderer {
 public:
+  /// Test offscreen availability now. Software and Auto always return true. Unknown values
+  /// return false. GPU checks create and release a 1x1 renderer without opening a window.
+  /// Success does not guarantee presentation or support for a larger surface.
+  [[nodiscard]] static bool IsBackendSupported(RendererBackend backend) noexcept;
+  /// Return a fresh snapshot of concrete offscreen backends in declaration order, starting
+  /// with Software. Excludes Auto. GPU probes can compile shaders, so avoid per-frame calls.
+  [[nodiscard]] static std::vector<RendererBackend> AvailableBackends();
+
   /// Allocate a transparent offscreen surface. Throws if the backend cannot initialize.
   explicit Renderer(Size2u size, RendererBackend backend = RendererBackend::Software,
                     PixelFormat format = PixelFormat::Rgba8Srgb);

@@ -8,12 +8,23 @@
 #include <Dune/Window.hpp>
 
 // Move the pointer to move the light. Click to toggle edge antialiasing.
-// Select hardware explicitly with --metal, --vulkan or --direct2d.
+// Use --auto to try the platform GPU first or --list-backends to probe offscreen support.
 int main(int argc, char **argv) try {
   using namespace dune;
-  Window window{ "Dune | click to toggle antialiasing", 640, 400 };
+  if (argc == 2 && std::string_view{ argv[1] } == "--list-backends") {
+    for (const auto backend : Renderer::AvailableBackends()) {
+      std::cout << examples::BackendName(backend) << '\n';
+    }
+    return 0;
+  }
   const auto selected = argc > 1 ? examples::Backend(argv[1]) : std::nullopt;
+  if (argc > 2 || (argc == 2 && !selected)) {
+    std::cerr << "Usage: DuneRendererWindow [--list-backends | " << examples::backendOptions << "]\n";
+    return 2;
+  }
+  Window window{ "Dune | click to toggle antialiasing", 640, 400 };
   Renderer renderer{ window, selected.value_or(RendererBackend::Software) };
+  std::cout << "Using " << examples::BackendName(renderer.GetCapabilities().backend) << '\n';
   Vector2f light{ 320, 200 };
   bool antialias = true;
   for (;;) {

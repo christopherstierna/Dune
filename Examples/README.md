@@ -25,7 +25,7 @@ Use `DuneExamples` to build every enabled example. Direct CMake builds need `DUN
 
 | Target | Source | Try it |
 | --- | --- | --- |
-| DuneRendererWindow | [Window](Renderer/Window.cpp) | Move the light with the mouse. Click to toggle antialiasing. On compatible Macs try `--metal`. |
+| DuneRendererWindow | [Window](Renderer/Window.cpp) | Use `--list-backends` to check offscreen support, then `--auto` to open a window and print the selected backend. Move the light with the mouse. Click to toggle antialiasing. |
 | DuneRendererShowcase | [The Crossing](Renderer/Showcase.cpp) | Explore a [layered, animated landscape](#the-crossing) or save a headless frame. |
 | DuneRendererWebcam | [Webcam](Renderer/Webcam.cpp) · [Drawing loop](Renderer/Webcam.hpp) | Run without arguments for live video. Resize the window or press Escape to exit. |
 | DuneRendererCamera | [Camera](Renderer/Camera.cpp) | List video inputs, preview a live feed or export a frame. [Options below](#fonts-and-webcams). |
@@ -34,7 +34,9 @@ Use `DuneExamples` to build every enabled example. Direct CMake builds need `DUN
 | DuneRendererEffects | [Effects](Renderer/Effects.cpp) | Offscreen eclipse with blur, mask, instances, pixel scaling and a multi-contour fill. Add `--metal` for native coverage and a shader. Optional final QOI filename. |
 | DuneRendererTextureSampling | [TextureSampling](Renderer/TextureSampling.cpp) | Compare clamp, mirror and repeat across three filters. Pass `sheet.qoi` to save or `--metal sheet.qoi` to use Metal. |
 
-Window, Showcase, BlendModes, Effects and TextureSampling accept `--software`, `--metal`, `--direct2d` or `--vulkan` as the first argument. See the [backend matrix](../Documentation/Backends/Renderer.md). Camera and Font use native services independently of the drawing backend.
+Window, Showcase, BlendModes, Effects and TextureSampling accept `--auto` as the first argument to try Metal on macOS, Direct2D on Windows or Vulkan on Linux, with software fallback during initialization. Request a specific backend with `--software`, `--metal`, `--direct2d` or `--vulkan` to require it. See the [backend matrix](../Documentation/Backends/Renderer.md). Camera and Font use native services independently of the drawing backend.
+
+`DuneRendererWindow --list-backends` calls `Renderer::AvailableBackends()` and exits without opening a window. A GPU that passes this check may still lack presentation support for a particular window.
 
 ### Fonts and webcams
 
@@ -90,4 +92,4 @@ Build/Presets/renderer/Examples/DuneRendererShowcase --save Build/Crossing.qoi
 
 The window title reports frame rate and final draw count. Each resize fits a 16∶9 camera inside the available framebuffer. [Artwork.hpp](Renderer/Showcase/Artwork.hpp) builds textures once. [Scene.hpp](Renderer/Showcase/Scene.hpp) draws each frame and handles controls. [Showcase.cpp](Renderer/Showcase.cpp) owns the render loop, backend choice and export. See the [rendering walkthrough](../Documentation/Modules/Renderer.md#the-crossing) for the individual passes.
 
-Use `--once` to present one frame and exit. Interactive runs use Metal on macOS and software elsewhere. `--save file.qoi` creates a 1280 × 720 frame without opening a window. `--save file.png` works with an available PNG writer. A capture defaults to software. Both modes accept an explicit `--software` or `--metal`. Use an existing output directory and choose a disposable path because saving replaces an existing file. Software builds with optimizations disabled can take several seconds to generate the initial textures.
+Use `--once` to present one frame and exit. Interactive runs default to Metal on macOS and software elsewhere. `--save file.qoi` creates a 1280 × 720 frame without opening a window. `--save file.png` works with an available PNG writer. A capture defaults to software. Both modes accept the [renderer options](#renderer), including `--auto`. Use an existing output directory and choose a disposable path because saving replaces an existing file. Software builds with optimizations disabled can take several seconds to generate the initial textures.

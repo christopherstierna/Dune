@@ -188,6 +188,7 @@ public:
   Status End(bool present, PixelFormat format) override;
 
 private:
+  Direct2D();
   std::shared_ptr<DirectShader> MakePipeline(std::string_view source, bool presentation = false);
   Storage Allocate(std::size_t bytes, unsigned stride, const void *initial = nullptr);
   void Write(Storage &storage, const void *source, std::size_t bytes, unsigned stride);
@@ -200,17 +201,22 @@ private:
   }
 };
 
-Direct2D::Direct2D(HWND host) {
+// Complete device construction first so even a failed window attachment runs
+// the destructor and flushes deferred swapchain destruction before a retry.
+Direct2D::Direct2D(HWND host) : Direct2D() {
+  if (host) {
+    convert = MakePipeline(RasterSource, true);
+    window.Open(device.Get(), host);
+  }
+}
+
+Direct2D::Direct2D() {
   const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
   Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                           &level, 1, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr,
                           context.GetAddressOf()),
         "Create hardware D3D11 device");
   raster = MakePipeline(RasterSource);
-  if (host) {
-    convert = MakePipeline(RasterSource, true);
-    window.Open(device.Get(), host);
-  }
   D3D11_BUFFER_DESC descriptor{};
   descriptor.ByteWidth = sizeof(ComputeParameters);
   descriptor.Usage = D3D11_USAGE_DEFAULT;

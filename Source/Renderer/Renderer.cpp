@@ -1,3 +1,4 @@
+#include "BackendSelection.hpp"
 #include "ColorStorage.hpp"
 #include "Internal.hpp"
 
@@ -7,6 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <Dune/Core/Log.hpp>
 #include <Dune/Window.hpp>
 
 namespace dune {
@@ -223,19 +225,23 @@ struct Renderer::Data {
   std::unique_ptr<detail::Desktop> desktop;
 #endif
 
-  Data(Size2u size, RendererBackend backend, Window *window, PixelFormat format)
-      : window(window), capabilities{ backend, backend != RendererBackend::Software, window != nullptr } {
+  static std::unique_ptr<Data> Create(Size2u size, RendererBackend backend, Window *window,
+                                      PixelFormat format) {
     if (!detail::ValidFormat(format)) {
       throw std::invalid_argument("Unknown target pixel format");
-    }
-    capabilities.format = format;
-    if (backend < RendererBackend::Software || backend > RendererBackend::Vulkan) {
-      throw std::invalid_argument("Unknown rendering backend");
     }
     if (!ValidSize(size)) {
       throw std::invalid_argument("Invalid renderer dimensions");
     }
+    return detail::SelectBackend(
+        backend,
+        [=](RendererBackend selected) { return std::make_unique<Data>(size, selected, window, format); },
+        [](std::string_view warning) { Logger{}.Write(Severity::Warning, warning); });
+  }
 
+  Data(Size2u size, RendererBackend backend, Window *window, PixelFormat format)
+      : window(window), capabilities{ backend, backend != RendererBackend::Software, window != nullptr } {
+    capabilities.format = format;
     switch (backend) {
     case RendererBackend::Software:
       if (window) {
@@ -269,6 +275,8 @@ struct Renderer::Data {
 #else
       throw std::runtime_error("Direct2D rendering requires Windows and a D3D11 GPU");
 #endif
+    default:
+      throw std::invalid_argument("Unknown rendering backend");
     }
     if (gpu) {
       capabilities.maxTextureDimension = gpu->Limit();
@@ -414,10 +422,35 @@ struct Renderer::Data {
   }
 };
 
+bool Renderer::IsBackendSupported(RendererBackend backend) noexcept {
+  if (backend == RendererBackend::Software || backend == RendererBackend::Auto) {
+    return true;
+  }
+  if (backend < RendererBackend::Metal || backend > RendererBackend::Vulkan) {
+    return false;
+  }
+  try {
+    const Renderer probe{ Size2u{ 1, 1 }, backend };
+    return true;
+  } catch (const std::exception &) {
+    return false;
+  }
+}
+
+std::vector<RendererBackend> Renderer::AvailableBackends() {
+  std::vector result{ RendererBackend::Software };
+  for (auto backend : { RendererBackend::Metal, RendererBackend::Direct2D, RendererBackend::Vulkan }) {
+    if (IsBackendSupported(backend)) {
+      result.push_back(backend);
+    }
+  }
+  return result;
+}
+
 Renderer::Renderer(Size2u size, RendererBackend backend, PixelFormat format)
-    : data(std::make_unique<Data>(size, backend, nullptr, format)) {}
+    : data(Data::Create(size, backend, nullptr, format)) {}
 Renderer::Renderer(Window &window, RendererBackend backend, PixelFormat format)
-    : data(std::make_unique<Data>(window.FramebufferSize(), backend, &window, format)) {}
+    : data(Data::Create(window.FramebufferSize(), backend, &window, format)) {}
 Renderer::~Renderer() = default;
 Renderer::Renderer(Renderer &&) noexcept = default;
 Renderer &Renderer::operator=(Renderer &&) noexcept = default;

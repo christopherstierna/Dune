@@ -36,8 +36,7 @@ int main(int argc, char **argv) try {
   const auto selected = argc > 1 ? examples::Backend(argv[1]) : std::nullopt;
   const int output = selected ? 2 : 1;
   if (argc > output + 1) {
-    std::cerr
-        << "Usage: DuneRendererTextureSampling [--metal | --vulkan | --direct2d | --software] [sheet.qoi]\n";
+    std::cerr << "Usage: DuneRendererTextureSampling [" << examples::backendOptions << "] [sheet.qoi]\n";
     return 2;
   }
   Renderer canvas{ Size2u{ 768, 480 }, selected.value_or(RendererBackend::Software) };

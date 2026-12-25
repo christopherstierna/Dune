@@ -26,16 +26,34 @@ int main() try {
 }
 ```
 
-This offscreen example needs no window or display connection. Replace the first argument with a live `Window &` to present on supported platforms. The default is `RendererBackend::Software`. Choose `RendererBackend::Metal` on Apple GPUs, `RendererBackend::Direct2D` on Windows or `RendererBackend::Vulkan` with a [compatible build and device](../Backends/Renderer.md#native-compute-backends). Construction throws on unsupported devices. An application can catch initialization failure, report it and retry with software. Query `GetCapabilities()` after successful construction.
+This offscreen example needs no window or display connection. Replace the first argument with a live `Window &` to present on supported platforms. Both constructors default to `RendererBackend::Software`.
 
 | Example | What to try |
 | --- | --- |
 | [The Crossing](../../Examples/Renderer/Showcase.cpp) | Explore an animated composition. Press 1, 2 and 3 to see the layers. [Controls and export](../../Examples/README.md#the-crossing). |
-| [Window](../../Examples/Renderer/Window.cpp) | Move the light using the pointer and click to toggle antialiasing. On compatible Macs pass `--metal` for accelerated drawing. |
+| [Window](../../Examples/Renderer/Window.cpp) | Pass `--list-backends` to check availability or `--auto` to open a window and print the selected backend. |
 | [TextureSampling](../../Examples/Renderer/TextureSampling.cpp) | Pass `sheet.qoi` for a comparison of addressing and filtering, or `--metal sheet.qoi` on a supported Mac. |
 | [Webcam](../../Examples/Renderer/Webcam.cpp) | [Show live video](Camera.md#show-live-video) with a single texture and preserve the aspect ratio as the window resizes. |
 | [Camera](../../Examples/Renderer/Camera.cpp) | [Capture a frame](Camera.md) to an `Image` and save or display it. |
 | [Font](../../Examples/Renderer/Font.cpp) | [Choose a system font](#system-fonts-and-font-picking), load a private face or export a text sample. |
+
+## Choosing a backend
+
+Pass `RendererBackend::Auto` to try the platform GPU first. With a live window on the main thread, use the resulting capabilities to choose drawing options.
+
+```cpp
+dune::Renderer canvas{ window, dune::RendererBackend::Auto };
+const auto caps = canvas.GetCapabilities();
+if (caps.backend == dune::RendererBackend::Software) {
+  std::cout << "Drawing on the CPU\n";
+}
+```
+
+`Auto` tries Metal on macOS, Direct2D on Windows or Vulkan on Linux. It attempts the requested window or offscreen size directly. If the GPU backend is missing or cannot initialize that target, Dune writes the reason to stderr and retries once with Software. Invalid arguments, host memory exhaustion and software initialization failures still throw. A request for a specific backend always requires that implementation. A renderer keeps its [backend and resources](#frame-and-resource-contracts) for its lifetime, including after a presentation error.
+
+For a settings menu, use `dune::Renderer::AvailableBackends()` to list concrete implementations in declaration order, starting with Software. To check a single option, use `dune::Renderer::IsBackendSupported(dune::RendererBackend::Vulkan)`. Unknown values return false. `Auto` is always supported as a selection policy and is omitted from the list.
+
+GPU checks create and release a 1 × 1 offscreen renderer. They can compile shaders and query drivers. Run them when opening the settings menu and keep the result until you need to refresh it. The snapshot cannot predict [presentation support](../Backends/Renderer.md#native-compute-backends), larger surface limits or future device loss. You can construct an automatic renderer without probing first.
 
 ## The Crossing
 
@@ -249,6 +267,7 @@ The default page is 1,024 × 1,024 pixels and the default entry limit is 4,096. 
 | Responsibility | Location |
 | --- | --- |
 | Public commands and resource types | [Renderer.hpp](../../Include/Dune/Renderer.hpp), [Image.hpp](../../Include/Dune/Renderer/Image.hpp), [Text.hpp](../../Include/Dune/Renderer/Text.hpp) |
+| Automatic selection, initialization and discovery | [BackendSelection.hpp](../../Source/Renderer/BackendSelection.hpp), [Renderer.cpp](../../Source/Renderer/Renderer.cpp) |
 | State machine, ownership, clipping, transforms, primitive bounds, dispatch | [Renderer.cpp](../../Source/Renderer/Renderer.cpp) |
 | [Webcam acquisition](Camera.md) | [Camera.cpp](../../Source/Renderer/Camera.cpp), [conversion and waits](../../Source/Renderer/CameraCapture.hpp) |
 | Camera transforms, compound geometry, sprite animation and nine-slice | [Drawing.cpp](../../Source/Renderer/Drawing.cpp) |

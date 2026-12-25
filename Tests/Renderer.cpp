@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <Dune/Renderer.hpp>
 #include <Dune/Window.hpp>
@@ -641,7 +642,60 @@ void TestEffects(RendererBackend backend) {
   }
 }
 
+#ifdef __APPLE__
+constexpr auto preferredBackend = RendererBackend::Metal;
+#elif defined(_WIN32)
+constexpr auto preferredBackend = RendererBackend::Direct2D;
+#else
+constexpr auto preferredBackend = RendererBackend::Vulkan;
+#endif
+
+void TestBackendRequests() {
+  static_assert(noexcept(Renderer::IsBackendSupported(RendererBackend::Software)));
+  const Renderer defaults{ Size2u{ 2, 2 } };
+  CHECK(defaults.GetCapabilities().backend == RendererBackend::Software);
+  CHECK(Renderer::IsBackendSupported(RendererBackend::Software));
+  CHECK(Renderer::IsBackendSupported(RendererBackend::Auto));
+
+  // These checks must work on a headless host without probing a real GPU.
+  constexpr auto unavailable =
+      preferredBackend == RendererBackend::Metal ? RendererBackend::Direct2D : RendererBackend::Metal;
+  CHECK(!Renderer::IsBackendSupported(unavailable));
+  Throws<std::runtime_error>([] { Renderer rejected{ Size2u{ 2, 2 }, unavailable }; });
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  constexpr auto unknown = static_cast<RendererBackend>(42);
+  CHECK(!Renderer::IsBackendSupported(unknown));
+  Throws<std::invalid_argument>([] { Renderer rejected{ Size2u{ 2, 2 }, unknown }; });
+  Throws<std::invalid_argument>([] { Renderer rejected{ Size2u{ 0, 2 }, RendererBackend::Auto }; });
+  Throws<std::invalid_argument>([] {
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    Renderer rejected{ Size2u{ 2, 2 }, RendererBackend::Auto, static_cast<PixelFormat>(42) };
+  });
+}
+
+void TestBackendDiscovery() {
+  std::vector expected{ RendererBackend::Software };
+  for (auto gpu : { RendererBackend::Metal, RendererBackend::Direct2D, RendererBackend::Vulkan }) {
+    if (Renderer::IsBackendSupported(gpu)) {
+      expected.push_back(gpu);
+    }
+  }
+  CHECK(Renderer::AvailableBackends() == expected);
+  const bool accelerated = std::ranges::find(expected, preferredBackend) != expected.end();
+  Renderer renderer{ Size2u{ 3, 2 }, RendererBackend::Auto, PixelFormat::Rgba8Linear };
+  const auto caps = renderer.GetCapabilities();
+  CHECK(caps.backend == (accelerated ? preferredBackend : RendererBackend::Software));
+  CHECK(caps.hardwareAccelerated == accelerated && !caps.presentation);
+  CHECK(caps.format == PixelFormat::Rgba8Linear);
+  renderer.BeginFrame();
+  renderer.Clear(Color::Blue);
+  CHECK(renderer.EndFrame());
+  const auto pixels = renderer.ReadPixels();
+  CHECK(pixels && pixels->At({ 2, 1 }) == Color::Blue);
+}
+
 void TestFrame(RendererBackend backend) {
+  CHECK(Renderer::IsBackendSupported(backend));
   Renderer renderer{ Size2u{ 8, 8 }, backend };
   const auto caps = renderer.GetCapabilities();
   CHECK(caps.backend == backend);
@@ -1409,9 +1463,16 @@ Image DrawScene(RendererBackend backend) {
 }
 
 Texture TestPresentation(Window &window, RendererBackend backend) {
-  Renderer renderer{ window, backend };
-  CHECK(renderer.GetCapabilities().presentation);
-  const bool adjustable = renderer.GetCapabilities().programmableVsync;
+  Renderer renderer = backend == RendererBackend::Software ? Renderer{ window } : Renderer{ window, backend };
+  const auto caps = renderer.GetCapabilities();
+  CHECK(caps.presentation);
+  if (backend == RendererBackend::Auto) {
+    // Offscreen availability does not guarantee presentation on this particular surface.
+    CHECK(caps.backend == preferredBackend || caps.backend == RendererBackend::Software);
+  } else {
+    CHECK(caps.backend == backend);
+  }
+  const bool adjustable = caps.programmableVsync;
   CHECK(renderer.SetVsync(false).has_value() == adjustable);
   for (unsigned frame = 0; frame < 10; ++frame) {
     if (frame == 3 && adjustable) {
@@ -1464,6 +1525,11 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  if (backend == RendererBackend::Auto) {
+    TestBackendDiscovery();
+    return 0;
+  }
+  TestBackendRequests();
   TestImages();
   TestText();
 #if defined(__APPLE__) || defined(_WIN32) || defined(DUNE_TEST_PANGO)
