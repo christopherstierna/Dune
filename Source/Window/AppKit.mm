@@ -478,8 +478,10 @@ NSEvent *WakeMessage() {
   for (NSTouch *touch in [event touchesMatchingPhase:phase inView:self]) {
     const auto position = touch.normalizedPosition;
     auto contact = reinterpret_cast<std::uintptr_t>((__bridge void *)touch.identity);
-    [self emit:EventTouch{
-                   contact, state, { static_cast<float>(position.x), static_cast<float>(1 - position.y) } }];
+    [self emit:EventTouch{ contact,
+                           state,
+                           { static_cast<float>(position.x), static_cast<float>(1 - position.y) },
+                           touch.type == NSTouchTypeIndirect }];
   }
 }
 - (void)touchesBeganWithEvent:(NSEvent *)event {

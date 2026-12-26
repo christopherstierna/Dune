@@ -1,6 +1,6 @@
 # Dune
 
-**Dune 1.5.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add 2D drawing, image processing, camera capture, text, audio recording and playback, data formats or extended math as needed.
+**Dune 1.6.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add an immediate-mode GUI, 2D drawing, image processing, camera capture, text, audio recording and playback, data formats or extended math as needed.
 
 [Developer guide](Documentation/README.md) · [API by name](Documentation/Reference/README.md) · [Build and link](Documentation/Guides/Build.md) · [Examples](Examples/README.md) · [Module guides](#choose-a-module) · [Platform status](Documentation/Development/Roadmap.md#native-evidence) · [Changelog](Documentation/Development/CHANGELOG.md)
 
@@ -68,7 +68,7 @@ Keep windows and event handling on the main thread. `WaitEvent()` sleeps until t
 
 ## Choose a module
 
-Core and Window are always built. The four optional modules default to off. Enable them when configuring Dune and link their targets. For example, add `-DDUNE_RENDERER=ON` to the configure command and link `Dune::Renderer` to get drawing, images, fonts, camera capture and Window.
+Core and Window are always built. The five optional modules default to off. Enable them when configuring Dune and link their targets. For example, add `-DDUNE_RENDERER=ON` to the configure command and link `Dune::Renderer` to get drawing, images, fonts, camera capture and Window.
 
 | Target | Configure | Header and guides |
 | --- | --- | --- |
@@ -76,12 +76,25 @@ Core and Window are always built. The four optional modules default to off. Enab
 | `Dune::Window` | Always | [Window.hpp](Include/Dune/Window.hpp) · [Windows and input](Documentation/Modules/Window.md) · [Desktop integration](Documentation/Modules/Window.md#desktop-integration) · [Native dialogs](Documentation/Modules/Window.md#native-dialogs) · [Custom frames](Documentation/Modules/Window.md#custom-window-hit-testing) · [Native graphics](Documentation/Guides/Interop.md) |
 | `Dune::DataFormats` | `DUNE_DATA_FORMATS` | [DataFormats.hpp](Include/Dune/DataFormats.hpp) · [JSON, YAML, TOML, CSV and TSV](Documentation/Modules/DataFormats.md) |
 | `Dune::Renderer` | `DUNE_RENDERER` | [Renderer.hpp](Include/Dune/Renderer.hpp) · [2D drawing](Documentation/Modules/Renderer.md) · [Image processing](Documentation/Modules/Renderer.md#cpu-image-processing) · [Webcams](Documentation/Modules/Camera.md) · [Fonts](Documentation/Modules/Renderer.md#system-fonts-and-font-picking) |
+| `Dune::GUI` | `DUNE_GUI` | [GUI.hpp](Include/Dune/GUI.hpp) · [Controls and layout](Documentation/Modules/GUI.md) · [Docking](Documentation/Modules/GUI.md#docking-and-persistence) · [Node editor](Documentation/Modules/GUI.md#node-editor) |
 | `Dune::Audio` | `DUNE_AUDIO` | [Audio.hpp](Include/Dune/Audio.hpp) · [Playback, mixing and streaming](Documentation/Modules/Audio.md) · [Microphones](Documentation/Modules/Audio.md#audio-input) · [Export](Documentation/Modules/AudioWriter.md) |
 | `Dune::Math` | `DUNE_MATH` | [Math.hpp](Include/Dune/Math.hpp) · [Matrices, rotations and geometry](Documentation/Modules/Math.md) |
 
 On Windows and Linux supply **stb** for Renderer and **miniaudio** for Audio. Linux text and font discovery use the optional Pango stack. macOS uses native frameworks. See [package requirements](Documentation/Guides/Build.md#automatic-backend-selection) and [renderer capabilities](Documentation/Backends/Renderer.md).
 
 Rendering defaults to Software. Use `dune::Renderer canvas{ window, dune::RendererBackend::Auto };` to try the platform GPU with software fallback. See [choosing a backend](Documentation/Modules/Renderer.md#choosing-a-backend) for runtime discovery and explicit selection.
+
+### Try the 1.6 GUI
+
+Drag a material from Library into the canvas, change its color in Inspector and rearrange the panels. Open **Controls → Buttons** to try [button styles and actions](Documentation/Modules/GUI.md#buttons), or **Theme** to adjust colors, typography and motion. See the [showcase walkthrough](Examples/README.md#immediate-mode-gui) and the [small settings loop](Examples/GUI/Settings.cpp).
+
+```sh
+cmake --preset gui-renderer
+cmake --build --preset gui-renderer --target DuneGUIShowcase DuneGUISettings
+Build/Presets/gui-renderer/Examples/DuneGUIShowcase
+```
+
+To [draw a GUI over a scene](Documentation/Modules/GUI.md#drawing-an-overlay), enable and link both `Dune::GUI` and `Dune::Renderer`. After `ui.EndFrame()`, call `renderer.DrawGUI(ui)` inside the renderer frame. For [headless replay](Examples/GUI/Replay.cpp), the `gui` preset builds `DuneGUIReplay` with GUI alone.
 
 ### Try the 1.5 desktop examples
 
@@ -145,7 +158,7 @@ Use [Camera](Documentation/Modules/Camera.md) to select a device or write a snap
 
 ## Development
 
-See the [roadmap](Documentation/Development/Roadmap.md#planned-releases) for implementation status and the [1.5 verification record](Documentation/Development/Roadmap.md#15-desktop-application-integration) for remaining desktop checks. The next planned release covers [1.6 immediate-mode GUI](Documentation/Development/Roadmap.md#16-immediate-mode-gui).
+See the [roadmap](Documentation/Development/Roadmap.md#planned-releases) for implementation status and the [1.6 verification record](Documentation/Development/Roadmap.md#16-immediate-mode-gui) for coverage and remaining desktop checks.
 
 Run `cmake --preset all`, `cmake --build --preset all` and `ctest --preset all` to check all modules. Build the `DuneDocs` target with Doxygen available for the optional HTML reference. macOS has the broadest [native test coverage](Documentation/Development/Roadmap.md#native-evidence). Windows and Linux still need native validation.
 

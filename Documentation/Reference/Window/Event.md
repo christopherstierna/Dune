@@ -347,6 +347,7 @@ Position normalized to [0,1] with the top-left at zero. AppKit reports the touch
 | `std::uintptr_t contact` | Stable within the current sequence. |
 | `TouchPhase phase` | Current step in this contact. |
 | `Point2f position` | Normalized coordinates relative to the contact surface. |
+| `bool indirect{}` | True for an indirect surface such as an AppKit trackpad. |
 
 ## EventPen
 

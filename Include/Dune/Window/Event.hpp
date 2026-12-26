@@ -167,6 +167,7 @@ struct EventTouch {
   std::uintptr_t contact; ///< Stable within the current sequence.
   TouchPhase phase;       ///< Current step in this contact.
   Point2f position;       ///< Normalized coordinates relative to the contact surface.
+  bool indirect{};        ///< True for an indirect surface such as an AppKit trackpad.
 };
 /// Tablet sample in logical window coordinates. On Windows hover and release
 /// have zero pressure. Unsupported pressure or tilt axes also report zero.

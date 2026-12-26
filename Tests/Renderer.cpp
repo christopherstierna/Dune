@@ -638,6 +638,38 @@ void TestEffects(RendererBackend backend) {
   renderer.BeginFrame(*target);
   Throws<std::invalid_argument>([&] { renderer.PushAlphaMask(target->AsTexture()); });
   CHECK(renderer.EndFrame());
+
+  // An overlay can use its own clip and transform stacks without changing the scene.
+  Throws<std::logic_error>([&] { renderer.PushOverlay(); });
+  renderer.BeginFrame();
+  renderer.Clear(Color::Transparent);
+  CHECK(renderer.SetPixelPerfect({ 8, 4 }) == Rectu{ 0, 0, 16, 8 });
+  renderer.PushClipPath(std::array{ Vector2f{ 0, 0 }, Vector2f{ 4, 0 }, Vector2f{ 0, 4 } });
+  renderer.PushAlphaMask(*mask);
+  if (effect) {
+    ShaderParameters parameters{};
+    parameters[0] = { .25f, .5f, 1, 0 };
+    renderer.SetShader(*effect, parameters);
+  }
+  renderer.PushOverlay();
+  CHECK(renderer.WorldToScreen({ 2, 1 }) == Vector2f{ 2, 1 });
+  renderer.PushTransform(Transform2D::Translation({ 10, 2 }));
+  renderer.PushClip({ 10, 2, 2, 2 });
+  renderer.FillRect({ 0, 0, 4, 4 }, Color::Red);
+  renderer.PopOverlay();
+  CHECK(renderer.WorldToScreen({ 2, 1 }) == Vector2f{ 4, 2 });
+  renderer.FillRect({ 0, 0, 8, 4 }, Color::White);
+  renderer.PopAlphaMask();
+  renderer.PopClip();
+  renderer.PushOverlay();
+  CHECK(renderer.EndFrame());
+  const auto composed = renderer.ReadPixels();
+  CHECK(composed && composed->At({ 10, 2 }) == Color::Red);
+  CHECK(composed->At({ 12, 2 }) == Color::Transparent && composed->At({ 6, 6 }) == Color::Transparent);
+  CHECK(composed->At({ 1, 1 }) == (effect ? Color{ 64, 128, 255, 128 } : Color{ 255, 255, 255, 128 }));
+  renderer.BeginFrame();
+  Throws<std::logic_error>([&] { renderer.PopOverlay(); });
+  CHECK(renderer.EndFrame());
   if (effect) {
     Renderer other{ Size2u{ 16, 8 }, backend };
     other.BeginFrame();

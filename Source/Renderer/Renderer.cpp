@@ -1,6 +1,10 @@
 #include "BackendSelection.hpp"
 #include "ColorStorage.hpp"
 #include "Internal.hpp"
+#if defined(DUNE_RENDERER_GUI)
+#include "../Window/Peer.hpp"
+#include "GUI.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -162,7 +166,25 @@ Texture RenderTexture::AsTexture() const noexcept {
   return texture;
 }
 
-struct Renderer::Data {
+namespace detail {
+struct DrawingState {
+  struct Clip {
+    Rectu bounds;
+    unsigned paths{};
+  };
+  std::vector<Transform2D> transforms;
+  std::vector<Clip> clips;
+  std::array<Vector2f, RendererCapabilities{}.maxClipVertices> clipVertices;
+  std::array<unsigned, RendererCapabilities{}.maxClipPaths> clipEnds{};
+  BlendMode blend{};
+  bool antialias{}, multisample{};
+  std::array<std::shared_ptr<Surface>, RendererCapabilities{}.maxAlphaMasks> masks;
+  std::array<const Image *, RendererCapabilities{}.maxAlphaMasks> cpuMasks{};
+  unsigned maskCount{};
+};
+} // namespace detail
+
+struct Renderer::Data : detail::DrawingState {
   // Multiple contours share the even-odd test. A header before each contour
   // gives the length so the first edge starts at that contour's last point.
   // Its x value is outside the validated coordinate range in both spaces.
@@ -198,10 +220,6 @@ struct Renderer::Data {
     }
   };
 
-  struct Clip {
-    Rectu bounds;
-    unsigned paths{};
-  };
   std::shared_ptr<detail::RendererIdentity> owner = std::make_shared<detail::RendererIdentity>();
   Window *window{};
   RendererCapabilities capabilities;
@@ -210,17 +228,22 @@ struct Renderer::Data {
   RenderStatistics statistics{};
   std::shared_ptr<Surface> screen;
   std::shared_ptr<Surface> active;
-  std::vector<Transform2D> transforms;
-  std::vector<Clip> clips;
-  std::array<Vector2f, RendererCapabilities{}.maxClipVertices> clipVertices;
-  std::array<unsigned, RendererCapabilities{}.maxClipPaths> clipEnds{};
   detail::StrokeGeometry stroke;
-  BlendMode blend{};
-  bool antialias{}, multisample{};
-  std::array<std::shared_ptr<Surface>, RendererCapabilities{}.maxAlphaMasks> masks;
-  std::array<const Image *, RendererCapabilities{}.maxAlphaMasks> cpuMasks{};
-  unsigned maskCount{};
+  struct Overlay {
+    detail::DrawingState drawing;
+    detail::Bindings bindings;
+  };
+  std::vector<Overlay> overlays;
   std::unique_ptr<detail::Gpu> gpu;
+#if defined(DUNE_RENDERER_GUI)
+  std::shared_ptr<detail::GUIResources> gui;
+  detail::GUIResources &GUI() {
+    if (!gui) {
+      gui = std::make_shared<detail::GUIResources>();
+    }
+    return *gui;
+  }
+#endif
 #ifdef __APPLE__
   std::unique_ptr<detail::Layer> layer;
 #elif defined(_WIN32) || defined(DUNE_RENDERER_X11) || defined(DUNE_RENDERER_WAYLAND)
@@ -484,7 +507,12 @@ RendererDiagnostics Renderer::Diagnostics() const {
 Renderer::Renderer(Size2u size, RendererBackend backend, PixelFormat format)
     : data(Data::Create(size, backend, nullptr, format)) {}
 Renderer::Renderer(Window &window, RendererBackend backend, PixelFormat format)
-    : data(Data::Create(window.FramebufferSize(), backend, &window, format)) {}
+    : data(Data::Create(window.FramebufferSize(), backend, &window, format)) {
+#if defined(DUNE_RENDERER_GUI)
+  data->gui = std::make_shared<detail::GUIResources>();
+  detail::WindowPeer::TextEngineFor(window) = data->gui;
+#endif
+}
 Renderer::~Renderer() = default;
 Renderer::Renderer(Renderer &&) noexcept = default;
 Renderer &Renderer::operator=(Renderer &&) noexcept = default;
@@ -639,6 +667,7 @@ void Renderer::BeginFrame(const RenderTexture &target) {
 
 std::expected<void, Error> Renderer::EndFrame() {
   data->RequireFrame();
+  data->overlays.clear();
   auto target = std::move(data->active);
   data->maskCount = 0;
   data->masks = {};
@@ -841,6 +870,85 @@ Rectu Renderer::SetPixelPerfect(Size2u logicalSize) {
 
 void Renderer::ResetCamera() {
   data->SetView(Transform2D{}, Full(Size()));
+}
+
+#if defined(DUNE_RENDERER_GUI)
+GUITextEngine &Renderer::GUIText() {
+  return data->GUI();
+}
+
+void Renderer::BindGUIImage(std::uint64_t key, const Texture &texture) {
+  if (!key || !texture.surface || texture.surface->owner != data->owner) {
+    throw std::invalid_argument("Invalid GUI image binding");
+  }
+  data->GUI().images.insert_or_assign(key, texture);
+}
+
+void Renderer::UnbindGUIImage(std::uint64_t key) {
+  if (data->gui) {
+    data->gui->images.erase(key);
+  }
+}
+
+std::expected<void, Error> Renderer::DrawGUI(const GUIFrame &frame) {
+  if (!(frame.scale > 0 && frame.scale <= 16)) {
+    return std::unexpected(Error{ ErrorCode::InvalidArgument, "Invalid GUI frame scale" });
+  }
+  try {
+    PushOverlay();
+    std::expected<void, Error> result;
+    try {
+      result = data->GUI().Render(*this, frame);
+    } catch (...) {
+      PopOverlay();
+      throw;
+    }
+    PopOverlay();
+    return result;
+  } catch (const std::invalid_argument &error) {
+    return std::unexpected(Error{ ErrorCode::InvalidArgument, error.what() });
+  } catch (const std::logic_error &error) {
+    return std::unexpected(Error{ ErrorCode::InvalidState, error.what() });
+  } catch (const std::exception &error) {
+    return std::unexpected(Error{ ErrorCode::Platform, error.what() });
+  }
+}
+#endif
+
+void Renderer::PushOverlay() {
+  data->RequireFrame();
+  Data::Overlay overlay;
+  overlay.drawing.transforms.emplace_back();
+  overlay.drawing.clips.push_back({ Full(Size()) });
+  FlushBatch();
+  data->overlays.push_back(std::move(overlay));
+  auto &saved = data->overlays.back();
+  std::swap(saved.drawing, static_cast<detail::DrawingState &>(*data));
+  if (data->gpu) {
+    std::swap(saved.bindings, data->gpu->bindings);
+  }
+}
+
+void Renderer::PopOverlay() {
+  data->RequireFrame();
+  if (data->overlays.empty()) {
+    throw std::logic_error("Empty overlay stack");
+  }
+  auto restore = [&] {
+    auto &saved = data->overlays.back();
+    static_cast<detail::DrawingState &>(*data) = std::move(saved.drawing);
+    if (data->gpu) {
+      data->gpu->bindings = std::move(saved.bindings);
+    }
+    data->overlays.pop_back();
+  };
+  try {
+    FlushBatch();
+  } catch (...) {
+    restore();
+    throw;
+  }
+  restore();
 }
 
 void Renderer::PushTransform(Transform2D transform) {

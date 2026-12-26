@@ -5,8 +5,8 @@
 
 static_assert(dune::VersionMajor == 1);
 
-#if !defined(EXPECT_ALL) &&                                                                                  \
-    (defined(DUNE_MATH) || defined(DUNE_AUDIO) || defined(DUNE_RENDERER) || defined(DUNE_DATA_FORMATS))
+#if !defined(EXPECT_ALL) && (defined(DUNE_GUI) || defined(DUNE_RENDERER_GUI) || defined(DUNE_MATH) ||        \
+                             defined(DUNE_AUDIO) || defined(DUNE_RENDERER) || defined(DUNE_DATA_FORMATS))
 #error Unexpected optional usage requirement
 #endif
 int main() {
@@ -45,6 +45,14 @@ int main() {
   dune::Renderer canvas{ dune::Size2u{ 16, 16 } };
   if (!dune::Renderer::IsBackendSupported(dune::RendererBackend::Auto) ||
       canvas.GetCapabilities().backend != dune::RendererBackend::Software) {
+    return 1;
+  }
+  dune::GUIContext form;
+  form.BeginFrame({ .size = { 16, 16 } });
+  form.Separator();
+  auto frame = form.EndFrame();
+  canvas.BeginFrame();
+  if (frame.error || !canvas.DrawGUI(form) || !canvas.EndFrame()) {
     return 1;
   }
   dune::AudioMixer mixer;

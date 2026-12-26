@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.0 · 2026-12-26
+
+[All 14 GUI items](Roadmap.md#16-immediate-mode-gui) are implemented. Start with the [frame loop](../Modules/GUI.md#frame-loop), [settings example](../../Examples/GUI/Settings.cpp) or [Dune Studio](../../Examples/README.md#immediate-mode-gui).
+
+* Submit immediate-mode controls in logical units. Use scoped IDs, responsive layouts, themes, elapsed transitions, command menus, virtualized lists and tables, focus and capture. Read consumed events and [accessibility data](../Backends/Window.md#gui-accessibility) after submission.
+* Choose from six [button styles](../Modules/GUI.md#buttons) and three button sizes. Add labeled or icon-only actions, toggles, split buttons, segmented selectors and joined action groups. Top-level menu labels are centered. Popup commands remain left-aligned.
+* Edit caller-owned UTF-8 documents with pre-edit, selection, clipboard shortcuts, masking and undo. Call [Renderer::DrawGUI](../Modules/GUI.md#drawing-an-overlay) for shaped text and ordered GUI overlays.
+* Dock and float panels, [restore bounded layouts](../Modules/GUI.md#docking-and-persistence), exchange typed payloads and validate [graph edit proposals](../Modules/GUI.md#node-editor) in the application.
+
+### Upgrading from 1.5
+
+Existing module defaults and dependencies are unchanged. Rebuild clients and libraries together. Enable `DUNE_GUI` and link `Dune::GUI` for submission. Enable `DUNE_RENDERER` as well and link [both GUI and Renderer](../Guides/Build.md#application-integration) for drawing. Renderer also adds `PushOverlay` and `PopOverlay` for general drawing. `EventTouch` gains a trailing `indirect` flag, defaulting to false. AppKit marks trackpad contacts so they cannot move the GUI pointer or hold down a control. Three-field aggregate initializers still work. Update structured bindings to include the new field. Event alternatives and native command APIs are unchanged. GUI menus return IDs for explicit dispatch. Check the [verification record](Roadmap.md#16-immediate-mode-gui) for untested platforms.
+
+### Migrating from the 1.6 GUI preview
+
+Rebuild applications and libraries together. `GUIOptions` gains trailing `variant`, `size` and `showLabel` fields. Existing `.primary = true` still selects the primary style. An explicit non-default variant takes precedence. Update structured bindings of `GUIOptions` to account for the new fields.
+
+The [default theme](../Modules/GUI.md#themes-and-motion) uses 12 × 6 control padding, 12-unit panel insets, 8-unit gaps and 32-unit standard controls. Recheck fixed row and popup heights if you sized them for the preview. Narrow buttons preserve space for their captions. Focus rings stay within controls, and text selection follows the shaped text at fractional display scales. Studio uses a 20% initial library pane and keeps saved split ratios.
+
+Replace `Dune::GUIRenderer` with `Dune::GUI` and `Dune::Renderer`. Include `<Dune/GUI.hpp>` and `<Dune/Renderer.hpp>`. Remove the separate painter and call `renderer.DrawGUI(ui)` or `renderer.DrawGUI(frame)` after `ui.EndFrame()`. A live window automatically uses its renderer for text layout. For shaped offscreen layout, set `input.text = &renderer.GUIText()`. Move image bindings to `renderer.BindGUIImage` and `renderer.UnbindGUIImage`. Binding a foreign texture now throws `std::invalid_argument` immediately.
+
 ## 1.5.0 · 2026-12-26
 
 All eight [desktop integration items](Roadmap.md#15-desktop-application-integration) live in `Dune::Window`. Run the [examples](../../Examples/README.md#desktop-integration) with optional modules disabled.

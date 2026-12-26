@@ -4,6 +4,10 @@
 
 #include <Dune/Window.hpp>
 
+namespace dune {
+class GUITextEngine;
+}
+
 namespace dune::detail {
 using Status = std::expected<void, Error>;
 
@@ -27,6 +31,8 @@ public:
   WindowPeer &operator=(const WindowPeer &) = delete;
 
   const WindowId id;
+  // One presenter per live window. Window neither owns nor calls the optional text engine.
+  static DUNE_WINDOW_API std::weak_ptr<GUITextEngine> &TextEngineFor(Window &window);
   InputState input;
   std::vector<Command> commands;
   Menu menuBar;
@@ -159,6 +165,9 @@ protected:
   static auto ModeUnavailable() {
     return std::unexpected(Error{ ErrorCode::Unsupported, "Mode unavailable on this display" });
   }
+
+private:
+  std::weak_ptr<GUITextEngine> guiText;
 };
 
 std::unique_ptr<WindowPeer> CreatePeer(const WindowConfig &config);

@@ -39,6 +39,8 @@ Route [EventCommand](../Reference/Window/Event.md#eventcommand) by `event.Window
 
 ## Bars and context menus
 
+[Dune-drawn menus](GUI.md#popups-and-menus) accept a span of `Command` values and return the selected ID. For a registered command, invoke it once with `window.InvokeCommand(*selection)` and handle the queued event. Avoid handling the same ID in both paths. Native menus remain available with GUI disabled.
+
 Use up to 512 commands per scope. Labels are nonempty UTF-8 of at most 256 bytes without ASCII control characters. The application sets enabled, checked and radio states. Only one action per nonzero radio group can be checked in a scope. Supply a tightly packed, top-down straight RGBA icon up to 64 × 64 pixels, or omit it.
 
 Use `{ id }` for a leaf, `{}` for a separator and `{ 0, "Title", children }` for a submenu. A tree can have 512 items including separators and eight levels. A bar contains top-level submenus. A popup accepts leaves at the root. Check `menuBar` and `contextMenu` independently. Unsupported desktops keep the registered keyboard actions.

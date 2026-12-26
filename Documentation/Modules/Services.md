@@ -4,6 +4,8 @@ Use [Window](Window.md) on the application thread with at least one live window.
 
 ## Follow system appearance
 
+For [GUI themes](GUI.md#themes-and-motion), pass the window to `GUIContext::BeginFrame` on the first frame and forward subsequent application appearance events. The context resolves missing roles and applies application, group and widget overrides. A replay can start from an explicit `SystemAppearance` snapshot.
+
 Read [GetSystemAppearance](../Reference/Window/Services.md#getsystemappearance) once after creating the first window. Each field is optional. For example, an empty `reducedMotion` means the desktop supplied no preference. A contained `false` means animations are allowed. Colors use Core's straight-alpha byte sRGB [Color](../Reference/Core/Color.md#color).
 
 ```cpp

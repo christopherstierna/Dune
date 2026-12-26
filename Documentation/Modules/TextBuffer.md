@@ -4,6 +4,8 @@ Link `Dune::Core` and include [`<Dune/Core/TextBuffer.hpp>`](../../Include/Dune/
 
 ## Replace a selection
 
+For a ready-made field, submit the same buffer to [GUIContext::TextField](GUI.md#editing-text) on each frame. It handles composition, selection, clipboard shortcuts and undo. The buffer remains usable after the field disappears.
+
 Run the [headless example](../../Examples/Core/Editing.cpp) from a checkout.
 
 ```sh

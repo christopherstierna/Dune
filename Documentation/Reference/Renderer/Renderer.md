@@ -409,7 +409,7 @@ A 2D view centered on a world position. Increasing zoom magnifies the scene. The
 
 ## Renderer
 
-See [frame ownership and invalidation](../../Modules/Renderer.md#frame-and-resource-contracts), [diagnostics](../../Modules/Renderer.md#diagnose-initialization) and the [backend matrix](../../Backends/Renderer.md).
+See [frame ownership and invalidation](../../Modules/Renderer.md#frame-and-resource-contracts), [diagnostics](../../Modules/Renderer.md#diagnose-initialization), [GUI drawing](../../Modules/GUI.md#drawing-an-overlay) and the [backend matrix](../../Backends/Renderer.md).
 
 ```cpp
 class Renderer
@@ -458,6 +458,13 @@ Single-threaded rendering context. Construct, use and destroy window-bound rende
 | `void SetCamera(const Camera2D &camera, std::optional<Rectu> viewport = {})` | Replace the base transform and clip. The viewport defaults to the full framebuffer. Call during a frame with no outstanding transform or clip pushes. |
 | `Rectu SetPixelPerfect(Size2u logicalSize)` | Center a logical canvas using the largest integer zoom that fits, with a matching clip. Returns the occupied pixel rectangle. Use integer positions and nearest filtering. Invalid or oversized dimensions throw. Same stack requirements as SetCamera. |
 | `void ResetCamera()` | Restore the default pixel coordinate system and full clip with no outstanding pushes. |
+| `void PushOverlay()` | Save the current drawing state and start a full-target, identity, source-over overlay. Suspends cameras, clips, transforms, masks, shaders and antialiasing until PopOverlay. The active target, pixels and statistics are shared. Requires an active frame. |
+| `void PopOverlay()` | Restore the saved drawing state, discarding changes to it inside the overlay. An unmatched pop throws std::logic_error. EndFrame discards remaining saved states. |
+| `std::expected<void, Error> DrawGUI(const GUIContext &context)` | Draw the last completed submission in an active renderer frame. Requires GUI and Renderer. Returns InvalidState before EndFrame or after the next BeginFrame or Cancel. Restores scene state even if drawing fails. Check GUIFrame::error separately. |
+| `std::expected<void, Error> DrawGUI(const GUIFrame &frame)` | Draw a borrowed GUI frame in order, applying its scale and clips. Requires GUI and Renderer. Missing image keys, invalid input, inactive frames and unavailable text services return errors. |
+| `void BindGUIImage(std::uint64_t key, const Texture &texture)` | Bind or replace a GUI image until unbound or renderer destruction. Requires GUI and Renderer. Throws std::invalid_argument for a zero key or a texture outside this renderer. |
+| `void UnbindGUIImage(std::uint64_t key)` | Remove a GUI image binding if present. Requires GUI and Renderer. |
+| `GUITextEngine &GUIText()` | Text layout for offscreen GUIInput::text. Live windows select it automatically. Requires GUI and Renderer. The borrowed engine follows renderer moves and shares the drawing cache. |
 | `void PushTransform(Transform2D transform)` | Append a local transform. Singular and nonfinite transforms are rejected. |
 | `void PopTransform()` | Restore the previous transform. Requires a matching push. |
 | `Vector2f WorldToScreen(Vector2f point) const` | Convert a logical drawing position to target pixels. |

@@ -1,6 +1,6 @@
 # Build and link Dune
 
-Dune 1.5.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
+Dune 1.6.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
 
 ## Prerequisites
 
@@ -25,19 +25,22 @@ cmake --build Build/Release
 cmake --install Build/Release --prefix Build/Install
 ```
 
-Choose any combination of the following four switches at configuration time. They default to OFF. Link each target your application uses. CMake supplies its dependencies.
+Choose any combination of the following five switches at configuration time. They default to OFF. Link each target your application uses. CMake supplies its dependencies.
 
 | Switch | Link target | Adds |
 | --- | --- | --- |
 | `-DDUNE_RENDERER=ON` | `Dune::Renderer` | Drawing, image I/O and processing, camera capture and controls, text and fonts. Links Window. |
+| `-DDUNE_GUI=ON` | `Dune::GUI` | [Immediate-mode controls, layout and editing](../Modules/GUI.md), docking, typed drag and drop and graphs. Links Window. |
 | `-DDUNE_AUDIO=ON` | `Dune::Audio` | Mixing, decoding, playback, [audio input](../Modules/Audio.md#audio-input), device discovery and [export](../Modules/AudioWriter.md). Links Core. |
 | `-DDUNE_DATA_FORMATS=ON` | `Dune::DataFormats` | [JSON, YAML, TOML and delimited tables](../Modules/DataFormats.md). Links Core. |
 | `-DDUNE_MATH=ON` | `Dune::Math` | Header-only matrices, quaternions and geometry. Links Core. |
 
+Use `cmake --preset gui` for headless replay and `cmake --preset gui-renderer` for the [showcase](../../Examples/README.md#immediate-mode-gui). The latter enables `-DDUNE_GUI=ON -DDUNE_RENDERER=ON`, which adds [`Renderer::DrawGUI`](../Modules/GUI.md#drawing-an-overlay) to Renderer. Link `Dune::GUI` and `Dune::Renderer` to submit and draw controls. GUI alone needs neither stb nor miniaudio. Renderer alone includes the overlay state API and has no GUI dependency.
+
 For a shared build with all modules, use a separate build directory and install prefix.
 
 ```sh
-cmake -S . -B Build/Shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_MATH=ON -DDUNE_DATA_FORMATS=ON
+cmake -S . -B Build/Shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DDUNE_GUI=ON -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_MATH=ON -DDUNE_DATA_FORMATS=ON
 cmake --build Build/Shared
 cmake --install Build/Shared --prefix Build/InstallShared
 ```
@@ -52,7 +55,7 @@ Create a directory for your application with [Main.cpp](../../README.md#maincpp)
 cmake_minimum_required(VERSION 3.25)
 project(Client LANGUAGES CXX)
 
-find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Window)
+find_package(Dune 1.6 CONFIG REQUIRED COMPONENTS Window)
 add_executable(Client Main.cpp)
 target_link_libraries(Client PRIVATE Dune::Window)
 ```
@@ -67,16 +70,16 @@ cmake --build Build
 Add required components to `find_package` and their targets to `target_link_libraries`. For example, an app using all optional modules could use the following lines with the shared installation above.
 
 ```cmake
-find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Renderer Audio Math DataFormats)
+find_package(Dune 1.6 CONFIG REQUIRED COMPONENTS GUI Renderer Audio Math DataFormats)
 add_executable(Client Main.cpp)
-target_link_libraries(Client PRIVATE Dune::Renderer Dune::Audio Dune::Math Dune::DataFormats)
+target_link_libraries(Client PRIVATE Dune::GUI Dune::Renderer Dune::Audio Dune::Math Dune::DataFormats)
 ```
 
-With `COMPONENTS`, Dune imports the requested modules and their prerequisites. Requesting Renderer also imports Window and Core. An audio-only client can request Audio without the desktop SDK dependencies of Window. A later `find_package` call can add components. Omit `COMPONENTS` to import every installed target.
+With `COMPONENTS`, Dune imports the requested modules and their prerequisites. GUI and Renderer each import Window and Core independently. Request both with `COMPONENTS GUI Renderer` for a drawn interface. An audio-only client can request Audio without the desktop SDK dependencies of Window. A later `find_package` call can add components. Omit `COMPONENTS` to import every installed target.
 
-Use `find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
+Use `find_package(Dune 1.6 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
 
-Dune's targets select C++23, include directories, link dependencies and optional declarations in `<Dune/Dune.hpp>`. Leave the compile definitions to CMake. For narrower interfaces, include the [individual module headers](../../README.md). Window operations require a link to Window, directly or through Renderer.
+Dune's targets select C++23, include directories, link dependencies and optional declarations in `<Dune/Dune.hpp>`. Leave the compile definitions to CMake. For narrower interfaces, include the [individual module headers](../../README.md). Window operations require a link to Window, directly or through GUI or Renderer.
 
 ### Embedding
 
@@ -127,7 +130,7 @@ Audio includes WAVE and FLAC writers without extra packages. The [codec checks](
 
 Window uses the system SDKs for [desktop integration](../Backends/Window.md#desktop-integration). The macOS notification example builds as an application bundle. Windows uses system shell, colorization, registry and address conversion libraries.
 
-Linux discovers GIO for file selection, appearance, notifications, tray integration and browser launch. It discovers GTK 3 for [X11 context menus](../Backends/Window.md#desktop-integration) and the other [Window dialogs](../Backends/Window.md#native-dialogs) independently. Missing services return `Unsupported`. A static Linux installation requires the same enabled development packages when importing Window or Renderer. With shared Window, provide the linked libraries at runtime. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
+Linux discovers GIO for file selection, appearance, notifications, tray integration, browser launch and the optional [GUI accessibility bridge](../Backends/Window.md#gui-accessibility). GUI replay and submission work without GIO. Rendering GUI text on Linux requires the optional Renderer text packages in the table above. It discovers GTK 3 for [X11 context menus](../Backends/Window.md#desktop-integration) and the other [Window dialogs](../Backends/Window.md#native-dialogs) independently. Missing services return `Unsupported`. A static Linux installation requires the same enabled development packages when importing Window or Renderer. With shared Window, provide the linked libraries at runtime. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
 
 ### vcpkg and package boundaries
 

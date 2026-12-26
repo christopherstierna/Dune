@@ -6,6 +6,9 @@
 #include <vector>
 
 #include <Dune/Core.hpp>
+#if DUNE_GUI
+#include <Dune/GUI.hpp>
+#endif
 
 #if DUNE_RENDERER
 #include "../Examples/Renderer/Backend.hpp"
@@ -111,6 +114,31 @@ int main(int argc, char **argv) try {
 #else
   (void)argc;
   (void)argv;
+#endif
+#if DUNE_GUI
+  GUIContext ui;
+  std::vector<std::string_view> rows(100000, "Material");
+  std::size_t selected = 123;
+  float offset = 3400;
+  for (bool visibleOnly : { false, true }) {
+    Measure(visibleOnly ? "GUI labels, visible range" : "GUI labels, submit all",
+            rows.size() * sizeof(std::string_view), [&] {
+              ui.BeginFrame({ .size = { 640, 480 } });
+              auto range =
+                  visibleOnly ? VisibleGUIRows(rows.size(), 28, offset, 480) : GUIRange{ 0, rows.size() };
+              for (auto i = range.first; i < range.end; ++i) {
+                ui.Label(rows[i], { .bounds = Rectf{ 0, 28.f * i - offset, 640, 28 } });
+              }
+              auto frame = ui.EndFrame();
+              return frame.draws.size() + frame.elements.size();
+            });
+  }
+  Measure("GUI list, 100,000 rows", rows.size() * sizeof(std::string_view), [&] {
+    ui.BeginFrame({ .size = { 640, 480 } });
+    ui.ListBox("List", ui.Available(), rows, selected, offset);
+    auto frame = ui.EndFrame();
+    return frame.draws.size() + frame.elements.size();
+  });
 #endif
   std::vector<Vector2f> positions(65536, { 1, 2 });
   const auto transform = Transform2D::Rotation(0.01f);

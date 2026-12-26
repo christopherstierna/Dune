@@ -133,8 +133,9 @@ int main() try {
       std::erase_if(windows, [&](const auto &window) { return window.Id() == event.Window(); });
     }
     if (const auto *touch = event.GetIf<dune::EventTouch>()) {
-      std::cout << "Window " << event.Window() << " contact " << touch->contact << ' ' << Phase(touch->phase)
-                << " at " << touch->position.x << ", " << touch->position.y << '\n';
+      std::cout << "Window " << event.Window() << (touch->indirect ? " indirect contact " : " contact ")
+                << touch->contact << ' ' << Phase(touch->phase) << " at " << touch->position.x << ", "
+                << touch->position.y << '\n';
     }
     if (const auto *pen = event.GetIf<dune::EventPen>()) {
       std::cout << "Window " << event.Window() << " pen at " << pen->position.x << ", " << pen->position.y

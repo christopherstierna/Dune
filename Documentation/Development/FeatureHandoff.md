@@ -1,10 +1,10 @@
 # Dune 1.1–1.6 implementation handoff
 
-The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification), [1.4](Roadmap.md#14-native-dialogs) and [1.5](Roadmap.md#15-desktop-application-integration) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.5.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
+The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification), [1.4](Roadmap.md#14-native-dialogs), [1.5](Roadmap.md#15-desktop-application-integration) and [1.6](Roadmap.md#16-immediate-mode-gui) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.6.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
 
 For a first example of [1.1.1](#111-portable-keyboard-input), follow Escape from native translation through [event replay](../../Tests/Events.cpp) to [PointerModes](../../Examples/Input/PointerModes.cpp), [The Crossing](../../Examples/Renderer/Showcase/Scene.hpp) and [Webcam](../../Examples/Renderer/Webcam.hpp). Try [Shortcuts](../../Examples/Input/Shortcuts.cpp) to rebind a physical key.
 
-Follow the [module boundaries](../Architecture/Overview.md). Core stays independent of Window. Audio links Core, Renderer links Window and Math stays header-only. Combine optional modules in examples only when both are enabled. Keep native types private and use the [existing packages and native SDKs](../Guides/Build.md#automatic-backend-selection).
+Follow the [module boundaries](../Architecture/Overview.md). Core stays independent of Window. Audio links Core, Renderer links Window and Math stays header-only. GUI links Window. Build `Renderer::DrawGUI` and the combined examples only when both GUI and Renderer are enabled. Keep native types private and use the [existing packages and native SDKs](../Guides/Build.md#automatic-backend-selection).
 
 ## 1.1 Desktop application foundations
 
@@ -272,21 +272,22 @@ Provide `dune::OpenInBrowser(std::string_view url)` returning `std::expected<voi
 
 ## 1.6 Immediate-mode GUI
 
-**Planned.** Follow the [release sequence](Roadmap.md#16-immediate-mode-gui). The API is immediate-mode throughout. Applications submit the visible interface on each requested frame and own values, selections, documents, graphs and workspace data. Controls omitted from the frame disappear. Keep only the interaction state needed across submissions, such as focus, capture and a drag in progress, plus reusable rendering resources. Do not retain a widget tree or require widget objects, subscriptions or reconciliation.
+**Implemented in Dune 1.6.0.** See the [release evidence](Roadmap.md#16-immediate-mode-gui), [user guide](../Modules/GUI.md), [public API](../Reference/GUI/GUI.md) and [showcase](../../Examples/README.md#immediate-mode-gui). The API is immediate-mode throughout. Applications submit the visible interface on each requested frame and own values, selections, documents, graphs and workspace data. Controls omitted from the frame disappear. Keep only the interaction state needed across submissions, such as focus, capture and a drag in progress, plus reusable rendering resources. Do not retain a widget tree or require widget objects, subscriptions or reconciliation.
 
-Illustrative usage only. The names and signatures are proposals.
+Use a [GUIContext](../../Include/Dune/GUI.hpp) with the existing [Renderer](../../Include/Dune/Renderer.hpp). Here the renderer is drawing the scene in the same window and supplies text layout automatically.
 
 ```cpp
-gui.BeginFrame(input, theme);
+gui.BeginFrame(window, events, nullptr, &theme);
 gui.Checkbox("Show grid", showGrid);
 gui.Slider("Zoom", zoom, 0.25f, 4.f);
-if (gui.Button("Reset zoom", resetStyle)) {
+if (gui.Button("Reset zoom", { .primary = true })) {
   zoom = 1.f;
 }
-gui.EndFrame(renderer);
+auto frame = gui.EndFrame();
+auto drawn = renderer.DrawGUI(gui);
 ```
 
-**Module boundary** — Keep the proposed optional `Dune::GUI` dependent only on Window and Core. Provide the Dune 2D drawing adapter when GUI and Renderer are both enabled. Use it for every control and overlay. This keeps both optional modules independently buildable and allows headless layout and input tests. No native widget toolkit is required.
+**Module boundary** — Keep the optional `Dune::GUI` dependent only on Window and Core. Compile the [drawing implementation](../../Source/Renderer/GUI.cpp) into Renderer when both modules are enabled. Let the client link both targets. This keeps both optional modules independently buildable and allows headless layout and input tests. No native widget toolkit is required.
 
 **Verification** — Check GUI alone, Renderer alone, both enabled and both disabled. Exercise replay and offscreen drawing before recording [live desktop checks](Verification.md#live-desktop-presets) separately on macOS, Windows, X11 and Wayland. Include scaling, IME, system appearance updates and accessibility.
 

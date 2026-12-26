@@ -10,6 +10,8 @@ Build/Presets/core/Examples/DuneWindowClipboard
 
 Press V to list recognized formats and read image dimensions. C replaces the system clipboard with a two-by-two RGBA sample. Leave the example running to serve other clients on Linux. Try V after copying a small image from another application. Use [ClipboardText and SetClipboardText](Window.md#clipboard-and-file-drops) for ordinary UTF-8 text.
 
+[GUI text fields](GUI.md#editing-text) use these text operations for primary+C, X and V. For deterministic replay, supply a private string in `GUIInput::clipboard`. Password fields suppress copying and cutting.
+
 ## Paste on request
 
 Call [ClipboardFormats](../Reference/Window/Clipboard.md) to decide which actions to offer. Access the data when the user requests it. A format can disappear between discovery and the read. An empty list means no recognized formats were offered. A failed operation carries a `dune::Error`.

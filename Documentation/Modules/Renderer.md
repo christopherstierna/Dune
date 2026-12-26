@@ -102,6 +102,30 @@ Build/Presets/renderer/Examples/DuneWindowSystemInfo
 * Textures retain a shared identity distinct from the renderer address. Moving a renderer preserves its texture associations. Releasing texture handles after renderer destruction is safe. Using one in a different renderer fails even if the original renderer's address is reused. Only destruction and reassignment are valid on a moved-from renderer.
 * `UpdateTexture` and `ReadPixels` work between frames and synchronize outstanding GPU work as needed. Reuse resources and avoid readback inside a hot loop. For a screenshot, check the result of `ReadPixels()` and pass the image to `SaveQoi` on any platform or `SavePng` with ImageIO or the portable stb writer.
 
+## Drawing an overlay
+
+Call `PushOverlay` inside an active frame to draw in target pixels across the full target, even under a camera, nested path clips, a mask or a custom shader. The fresh state uses the identity transform and source-over blending. `PopOverlay` restores the previous stacks, masks, blend mode, shader bindings and antialiasing. Pixel contents and statistics remain shared. Nested overlays work in last-in, first-out order. Popping an empty stack throws `std::logic_error`. EndFrame discards remaining saved state.
+
+```cpp
+#include <Dune/Renderer.hpp>
+
+int main() {
+  using namespace dune;
+  Renderer canvas{ Size2u{ 240, 160 } };
+  canvas.BeginFrame();
+  canvas.Clear(Color::White);
+  canvas.PushTransform(Transform2D::Translation({ 60, 30 }));
+  canvas.PushOverlay();
+  canvas.FillRect({ 8, 8, 20, 20 }, Color::Blue);
+  canvas.PopOverlay();
+  canvas.FillRect({ 8, 8, 20, 20 }, Color::Red);
+  canvas.PopTransform();
+  return canvas.EndFrame() ? 0 : 1;
+}
+```
+
+With both GUI and Renderer enabled, [`renderer.DrawGUI(ui)`](GUI.md#drawing-an-overlay) handles this pair and applies the GUI's content scale automatically. Call it after `ui.EndFrame()` while the renderer frame is active. You can also pass a completed `GUIFrame` to `DrawGUI`. For [text geometry](#editing-geometry), `ui.BeginFrame(window, events)` uses the renderer attached to the window. Offscreen, set `GUIInput::text` to `&renderer.GUIText()`.
+
 ## Drawing conventions
 
 Positions are physical pixels, with (0,0) at top left and positive y downward. Pixel centers are half-integers. For logical coordinates push a uniform scale from `Window::ContentScale()`. The rightmost transform applies first. `WorldToScreen` and `ScreenToWorld` use the current stack during the frame. `PushClip` intersects a half-open **pixel** scissor with its parent, independent of the transform. Drawing rejects singular transforms and extreme coordinates or inverse coefficients above 10¹⁵ in absolute value. Use smaller coordinates for pixel precision.

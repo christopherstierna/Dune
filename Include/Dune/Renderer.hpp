@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -20,6 +21,11 @@
 
 namespace dune {
 class Window;
+#if defined(DUNE_RENDERER_GUI)
+class GUIContext;
+struct GUIFrame;
+class GUITextEngine;
+#endif
 namespace detail {
 struct Surface;
 struct RendererIdentity;
@@ -429,6 +435,30 @@ public:
   Rectu SetPixelPerfect(Size2u logicalSize);
   /// Restore the default pixel coordinate system and full clip with no outstanding pushes.
   void ResetCamera();
+  /// Save the current drawing state and start a full-target, identity, source-over overlay.
+  /// Suspends cameras, clips, transforms, masks, shaders and antialiasing until PopOverlay.
+  /// The active target, pixels and statistics are shared. Requires an active frame.
+  void PushOverlay();
+  /// Restore the saved drawing state, discarding changes to it inside the overlay.
+  /// An unmatched pop throws std::logic_error. EndFrame discards remaining saved states.
+  void PopOverlay();
+#if defined(DUNE_RENDERER_GUI)
+  /// Draw the last completed submission in an active renderer frame. Requires GUI and Renderer.
+  /// Returns InvalidState before EndFrame or after the next BeginFrame or Cancel.
+  /// Restores scene state even if drawing fails. Check GUIFrame::error separately.
+  [[nodiscard]] std::expected<void, Error> DrawGUI(const GUIContext &context);
+  /// Draw a borrowed GUI frame in order, applying its scale and clips. Requires GUI and Renderer.
+  /// Missing image keys, invalid input, inactive frames and unavailable text services return errors.
+  [[nodiscard]] std::expected<void, Error> DrawGUI(const GUIFrame &frame);
+  /// Bind or replace a GUI image until unbound or renderer destruction. Requires GUI and Renderer.
+  /// Throws std::invalid_argument for a zero key or a texture outside this renderer.
+  void BindGUIImage(std::uint64_t key, const Texture &texture);
+  /// Remove a GUI image binding if present. Requires GUI and Renderer.
+  void UnbindGUIImage(std::uint64_t key);
+  /// Text layout for offscreen GUIInput::text. Live windows select it automatically.
+  /// Requires GUI and Renderer. The borrowed engine follows renderer moves and shares the drawing cache.
+  [[nodiscard]] GUITextEngine &GUIText();
+#endif
   /// Append a local transform. Singular and nonfinite transforms are rejected.
   void PushTransform(Transform2D transform);
   /// Restore the previous transform. Requires a matching push.

@@ -1,4 +1,4 @@
-# Build an app with Dune 1.5.0
+# Build an app with Dune 1.6.0
 
 [First frame](#draw-your-first-frame) · [Recipes](#recipes) · [API by name](Reference/README.md) · [Examples](../Examples/README.md) · [Platform support](Development/Roadmap.md#native-evidence)
 
@@ -21,7 +21,7 @@ add_executable(FirstFrame Main.cpp)
 target_link_libraries(FirstFrame PRIVATE Dune::Renderer)
 ```
 
-With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
+With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.6 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
 
 ### Open a window and draw
 
@@ -102,6 +102,9 @@ Build/Presets/formats/Examples/DuneDataFormatsSettings
 | Task and guide | Header and target | Preset and runnable program | Expected result and troubleshooting |
 | --- | --- | --- | --- |
 | [Replace a selection](Modules/TextBuffer.md) | `<Dune/Core/TextBuffer.hpp>` · `Dune::Core` | `core` · [DuneCoreEditing](../Examples/Core/Editing.cpp) | Undo restores the selection. Moving left selects one complete emoji. Use UTF-8 byte offsets. |
+| [Replay a form without a window](Modules/GUI.md#frame-loop) | `<Dune/GUI.hpp>` · `Dune::GUI` | `gui` · [DuneGUIReplay](../Examples/GUI/Replay.cpp) | A click toggles the grid once and consumes both pointer transitions. |
+| [Draw a settings panel](Modules/GUI.md#drawing-an-overlay) | `<Dune/GUI.hpp>` and `<Dune/Renderer.hpp>` · `Dune::GUI` and `Dune::Renderer` | `gui-renderer` · [DuneGUISettings](../Examples/GUI/Settings.cpp) | Tab to Zoom, adjust it with the arrow keys and activate Reset zoom. |
+| [Build a dockable editor](Modules/GUI.md#docking-and-persistence) | `<Dune/GUI.hpp>` and `<Dune/Renderer.hpp>` · `Dune::GUI` and `Dune::Renderer` | `gui-renderer` · [DuneGUIShowcase](../Examples/GUI/Showcase.cpp) | Drag a material onto the graph, edit it and restore a saved panel layout. |
 | [Simulate fixed steps](Modules/Core.md#fixed-step-simulation) | `<Dune/Core/Time.hpp>` · `Dune::Core` | `core` · [DuneCoreSimulation](../Examples/Core/Simulation.cpp) | Both runs reach position 100 with four pulses. Check the clamp and step budget when replaying stalls. |
 | [Change cursor styles](Modules/Window.md#icons-and-cursors) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneInputPointerModes](../Examples/Input/PointerModes.cpp) | Press S for each style and C for confinement. Availability depends on the desktop and theme. |
 | [Design a custom frame](Modules/Window.md#custom-window-hit-testing) | `<Dune/Window.hpp>` and `<Dune/Renderer.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererCustomFrame](../Examples/Renderer/CustomFrame.cpp) | Drag the bar or resize from any corner. Without hit testing the example requests native decorations. |

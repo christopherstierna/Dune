@@ -16,12 +16,15 @@ include = Path("Include/Dune")
 modules = {
     "Core": ("Animation/Keyframes", "Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display."),
     "Window": ("Window/BasicWindow", "Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`."),
+    "GUI": ("GUI/Replay", "Use one context per window. Submit each visible control once per frame on the main thread. Bounds use logical client units. Layout and event replay work without Renderer or a display."),
     "Math": ("Math/Projection", "These templates use Core values. Angles are radians, vectors are columns and matrices use row-major storage. Check optional results before using degenerate geometry."),
     "Renderer": ("Renderer/Window", "Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels."),
     "Audio": ("Audio/OfflineMix", "Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback."),
     "DataFormats": ("DataFormats/Settings", "Input is borrowed for the call. Returned documents, rows and strings own their contents. An omitted codec returns `ErrorCode::Unsupported`. File operations use Core and need no window."),
 }
 examples = {
+    "GUI/GUI": "GUI/Settings", "GUI/Nodes": "GUI/Showcase", "GUI/Workspace": "GUI/Showcase",
+    "GUI/Accessibility": "GUI/Showcase", "GUI/Style": "GUI/Showcase", "GUI/Layout": "GUI/Settings",
     "Core/File": "Core/Settings", "Core/System": "Window/SystemInfo", "Core/Error": "Core/Settings",
     "Core/Time": "Core/Simulation", "Core/Color": "Renderer/Window", "Core/Transform": "Renderer/Window",
     "Core/TextBuffer": "Core/Editing", "Window/TextInput": "Renderer/Editor",
@@ -37,6 +40,9 @@ examples = {
     "Audio/Import": "Audio/StreamPlayback", "Audio/Channels": "Audio/StreamPlayback",
 }
 extra = {
+    "GUIContext": "See the [frame loop](../../Modules/GUI.md#frame-loop), [controls](../../Modules/GUI.md#controls-and-layout), [buttons](../../Modules/GUI.md#buttons) and [input routing](../../Modules/GUI.md#input-and-accessibility).",
+    "GUIWorkspace": "See [saving a workspace](../../Modules/GUI.md#docking-and-persistence) and [workspace tests](../../../Tests/GUIWorkspace.cpp).",
+    "GUIGraphEdit": "See the [node canvas](../../Modules/GUI.md#node-editor) and [application model](../../../Examples/GUI/Showcase/Graph.hpp).",
     "CaptureStamp": "See [matching camera frames to audio blocks](../../Modules/Devices.md#match-a-video-frame-to-audio) and [the synchronization demo](../../../Examples/Media/Sync.cpp).",
     "Camera": "See [mode selection](../../Modules/Camera.md#choose-a-mode), [controls](../../Modules/Camera.md#camera-controls) and [live filters](../../../Examples/Renderer/Webcam.cpp).",
     "CameraDeviceMonitor": "See [device discovery](../../Modules/Devices.md) and [the camera inspector](../../../Examples/Renderer/CameraDevices.cpp).",
@@ -59,14 +65,14 @@ extra = {
     "DialogSelection": "See [native dialogs](../../Modules/Window.md#native-dialogs) for owner, cancellation and error handling and [backend support](../../Backends/Window.md#native-dialogs) for required services.",
     "SaveDiscardCancelDialog": "See [closing an edited document](../../Modules/Window.md#closing-an-edited-document) and the [tested close handler](../../../Examples/Window/Document.hpp).",
     "FileDialogOptions": "See the [file browser](../../../Examples/Window/FileBrowser.cpp). A selection grants no guarantee about later access. Check the subsequent read or write independently.",
-    "Renderer": "See [frame ownership and invalidation](../../Modules/Renderer.md#frame-and-resource-contracts), [diagnostics](../../Modules/Renderer.md#diagnose-initialization) and the [backend matrix](../../Backends/Renderer.md).",
+    "Renderer": "See [frame ownership and invalidation](../../Modules/Renderer.md#frame-and-resource-contracts), [diagnostics](../../Modules/Renderer.md#diagnose-initialization), [GUI drawing](../../Modules/GUI.md#drawing-an-overlay) and the [backend matrix](../../Backends/Renderer.md).",
     "TableReader": "Use the same reader for successive chunks. Call `Finish` once after the last byte. The [table tests](../../../Tests/DataFormats.cpp) demonstrate splits inside fields.",
 }
 
 
 def ast(build):
     args = ["clang++", "-std=c++23", "-IInclude", "-I" + str(build / "Include"),
-            "-DDUNE_MATH=1", "-DDUNE_RENDERER=1", "-DDUNE_AUDIO=1", "-DDUNE_DATA_FORMATS=1",
+            "-DDUNE_GUI=1", "-DDUNE_RENDERER_GUI=1", "-DDUNE_MATH=1", "-DDUNE_RENDERER=1", "-DDUNE_AUDIO=1", "-DDUNE_DATA_FORMATS=1",
             "-fsyntax-only", "-Xclang", "-ast-dump=json", "-Xclang", "-ast-dump-filter=dune",
             "-x", "c++", "-"]
     output = subprocess.check_output(args, input=b"#include <Dune/Dune.hpp>\n").decode()
@@ -102,7 +108,7 @@ def signature(node, source):
             raw += " = delete"
     if node["name"] == "Platform":
         raw = "inline constexpr std::string_view Platform"
-    if node["name"] == "Primary":
+    if node["name"] == "Primary" and node.get("type", {}).get("qualType", "").split("::")[-1] == "Modifier":
         raw = "Primary"
     raw = re.sub(r"DUNE_\w+_API |\[\[nodiscard\]\] ", "", raw)
     return " ".join(raw.split())
@@ -124,7 +130,7 @@ def contract(node, source):
                 break
             comments.append(line.strip()[3:].strip().decode())
         note = " ".join(reversed(comments)).replace("@throws", "Throws")
-    if node["name"] == "Primary":
+    if node["name"] == "Primary" and node.get("type", {}).get("qualType", "").split("::")[-1] == "Modifier":
         note = "Alias for Super on macOS and Control on Windows and Linux."
     note = re.sub(r"@ingroup \w+ |@code.*@endcode", "", note).strip()
     if not note:

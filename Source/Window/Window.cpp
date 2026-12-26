@@ -109,6 +109,10 @@ int WaitMilliseconds(Clock::time_point deadline, int timeout) {
   return static_cast<int>(std::min(remaining, limit).count());
 }
 
+std::weak_ptr<GUITextEngine> &WindowPeer::TextEngineFor(Window &window) {
+  return window.peer->guiText;
+}
+
 WindowPeer::WindowPeer() : id(App().next++) {
   PrepareWake();
   Emit(EventWindowCreated{});

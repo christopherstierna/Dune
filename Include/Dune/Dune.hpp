@@ -9,6 +9,9 @@
 #if defined(DUNE_DATA_FORMATS) && DUNE_DATA_FORMATS
 #include <Dune/DataFormats.hpp>
 #endif
+#if defined(DUNE_GUI) && DUNE_GUI
+#include <Dune/GUI.hpp>
+#endif
 #if defined(DUNE_MATH) && DUNE_MATH
 #include <Dune/Math.hpp>
 #endif

@@ -4,7 +4,7 @@ Run commands from the repository root. Start with the [build requirements](../Gu
 
 ## Configurations
 
-The full matrix on Windows and Linux requires [stb and miniaudio](../Guides/Build.md#automatic-backend-selection). Use the `renderer` and `audio` presets to check each dependency independently. The `core` preset needs neither header.
+The full matrix on Windows and Linux requires [stb and miniaudio](../Guides/Build.md#automatic-backend-selection). Use the `renderer` and `audio` presets to check each dependency independently. The `core` and `gui` presets need neither header. The `gui-renderer` preset has the same package requirements as `renderer`.
 
 ```sh
 cmake --preset all
@@ -13,15 +13,15 @@ ctest --preset all
 cmake -P Tests/Matrix.cmake
 ```
 
-[Matrix.cmake](../../Tests/Matrix.cmake) runs Core/Window, Math, Renderer, Audio, DataFormats, all modules, shared Release, Debug ASan+UBSan and Debug TSan. The final two presets require Clang or GCC sanitizer runtimes. Run individual supported presets on other toolchains. Separate ASan and TSan. A sanitizer run observes only the paths exercised. The headless tests never require a desktop, GPU or physical endpoint. Headless construction does not eliminate the *build-time* platform SDK requirement.
+[Matrix.cmake](../../Tests/Matrix.cmake) runs Core/Window, Math, GUI, GUI with Renderer, Renderer, Audio, DataFormats, all modules, shared Release, Debug ASan+UBSan and Debug TSan. The final two presets require Clang or GCC sanitizer runtimes. Run individual supported presets on other toolchains. Separate ASan and TSan. A sanitizer run observes only the paths exercised. The headless tests never require a desktop, GPU or physical endpoint. Headless construction does not eliminate the *build-time* platform SDK requirement.
 
-For the [module dependency handoff](Roadmap.md#module-dependency-handoff), use separate build trees for each provisioned package set. Run `ctest --preset renderer -R '^Renderer$'` with stb and `ctest --preset audio -R '^Audio(Codecs)?$'` with miniaudio after building the corresponding presets. These tests read the [image](../../Tests/Fixtures/Images.md) and [audio](../../Tests/Fixtures/Audio.md) fixtures directly from the source tree. On Linux repeat each preset with `cmake --fresh --preset <name> -DDUNE_WINDOW_BACKEND=Wayland` after checking X11. Supply any package paths again on fresh configuration. On MSVC run the first seven presets individually.
+For the [module dependency handoff](Roadmap.md#module-dependency-handoff), use separate build trees for each provisioned package set. Run `ctest --preset renderer -R '^Renderer$'` with stb and `ctest --preset audio -R '^Audio(Codecs)?$'` with miniaudio after building the corresponding presets. These tests read the [image](../../Tests/Fixtures/Images.md) and [audio](../../Tests/Fixtures/Audio.md) fixtures directly from the source tree. On Linux repeat each preset with `cmake --fresh --preset <name> -DDUNE_WINDOW_BACKEND=Wayland` after checking X11. Supply any package paths again on fresh configuration. On MSVC run the first nine presets individually.
 
 AudioCodecs decodes [compressed pulse fixtures](../../Tests/Fixtures/Audio.md) without opening a device. Vorbis and Opus need the [corresponding decoders](../Modules/Audio.md#file-and-device-backends). On macOS, a restricted process can fail conversion to floating-point PCM when system codec services are inaccessible. Rerun with codec access before recording a pass. To isolate PCM and mixer behavior use `ctest --preset audio -R '^Audio$'`.
 
 ### Isolate data formats
 
-The `formats` preset exercises [document and table I/O](../Modules/DataFormats.md) with Math, Renderer and Audio off. The `core` preset excludes DataFormats. Each reader can be omitted from the library. For a JSON-only build run
+The `formats` preset exercises [document and table I/O](../Modules/DataFormats.md) with Math, GUI, Renderer and Audio off. The `core` preset excludes DataFormats. Each reader can be omitted from the library. For a JSON-only build run
 
 ```sh
 cmake --preset formats -B Build/JsonOnly -DDUNE_DATA_YAML=OFF -DDUNE_DATA_TOML=OFF -DDUNE_DATA_CSV=OFF
@@ -34,7 +34,7 @@ Repeat in fresh directories for each of the other three switches and for all fou
 
 ### Development controls
 
-The standard CMake options panel lists the four optional [modules](../Guides/Build.md#standard-build). Advanced settings are for development. The presets above enable `DUNE_BUILD_TESTS` and `DUNE_BUILD_EXAMPLES`. `DUNE_TEST_LIVE` adds desktop and device checks to a test build. `DUNE_BUILD_FUZZERS` and `DUNE_SANITIZER` control [instrumented builds](#import-fuzzing). All are disabled by default.
+The standard CMake options panel lists the five optional [modules](../Guides/Build.md#standard-build). Advanced settings are for development. The presets above enable `DUNE_BUILD_TESTS` and `DUNE_BUILD_EXAMPLES`. `DUNE_TEST_LIVE` adds desktop and device checks to a test build. `DUNE_BUILD_FUZZERS` and `DUNE_SANITIZER` control [instrumented builds](#import-fuzzing). All are disabled by default.
 
 To check headers, examples and the reference, use a standalone checkout. Put Doxygen on PATH before configuring to make the `DuneDocs` target available.
 
@@ -76,6 +76,50 @@ ctest --preset live-windows
 | `live-macos` | AppKit, Metal and OpenGL. Add `-DDUNE_TEST_VULKAN=ON` at configure time to exercise an installed Vulkan SDK. |
 
 Use the separate Linux presets to exercise both protocols. For a live build without the Vulkan SDK, pass `-DDUNE_TEST_VULKAN=OFF` at configure time. The OpenGL example and its test are skipped when the SDK is absent. Use CTest filters to omit unavailable devices, for example `ctest --preset live-macos -E '^AudioDevice$'`. Record skipped checks. Use the headless presets on machines without a desktop.
+
+## Immediate-mode GUI
+
+Use the [GUI guide](../Modules/GUI.md) and [showcase walkthrough](../../Examples/README.md#immediate-mode-gui). Run all four combinations in fresh build directories. Check standalone headers, examples and the CTest result for each.
+
+```sh
+for preset in core gui renderer gui-renderer
+do
+  cmake --preset "$preset"
+  cmake --build --preset "$preset"
+  cmake --build --preset "$preset" --target DuneHeaders DuneExamples
+  ctest --preset "$preset"
+done
+Build/Presets/gui/Examples/DuneGUIReplay
+Build/Presets/gui-renderer/Examples/DuneGUIShowcase --offscreen Build/Studio.qoi --workspace Build/Studio.dune --reset
+Build/Presets/gui-renderer/Examples/DuneGUIShowcase --offscreen Build/Restored.qoi --workspace Build/Studio.dune
+cmake -E compare_files Build/Studio.qoi Build/Restored.qoi
+```
+
+* [GUI](../../Tests/GUI.cpp) checks window routing, capture cancellation, touch, shortcuts, controller input, geometry, appearance and elapsed transitions. [GUIEditing](../../Tests/GUIEditing.cpp) replays composition, clipboard operations with a private string, masking, graphemes and undo. [GUINavigation](../../Tests/GUINavigation.cpp) covers popups, filtering and reordering 10,000 tree items, virtual rows, menus and typed transfers.
+* [GUIWorkspace](../../Tests/GUIWorkspace.cpp) exercises docking and malformed layouts. Include the [fuzzer](#import-fuzzing). [GUINodes](../../Tests/GUINodes.cpp) checks proposed edits and link alignment. [GUIShowcase](../../Tests/GUIShowcase.cpp) replays the cross-panel workflow, including group movement and undo. It checks resubmission at different sizes and renders two Software views when text shaping is available.
+* The [Renderer test](../../Tests/Renderer.cpp) checks overlay isolation with GUI disabled as well as enabled. [DrawGUI](../../Tests/DrawGUI.cpp) checks nested clips and scene state at scales 1, 1.25, 1.5 and 2. At each scale it samples both axes of a focused button flush with its clip. With a text provider it compares the selected pixels in a search field against the shaped whitespace span. It also checks context invalidation, both drawing overloads and resource ownership across moves. [LiveGUI](../../Tests/LiveGUI.cpp) compares automatic measurement against native layout, overrides the provider and checks fallback after renderer teardown. Run [MacGUI](../../Tests/MacGUI.mm) for native mouse events interleaved with simulated trackpad and direct contacts, AppKit marked text, candidate geometry, process-local appearance changes and accessibility actions. Run MetalGUI on a live Mac, Direct2DGUI on Windows and VulkanGUI in builds with `DUNE_TEST_VULKAN=ON`. Test optional Pango separately. Without a text backend the image checks still run, and the live panel may skip when text is unsupported.
+* The [AT-SPI protocol test](../../Tests/GUIProtocol.cpp) uses a private socket pair when GIO is present. Repeat the GUI-only build with GIO absent. Replay must still work. Check [installed components](#installation-and-embedding) before native tests.
+
+For [button checks](../Modules/GUI.md#buttons), launch `DuneGUIShowcase --buttons`. Compare the centered Workspace and Edit labels with the leading edge of their popup commands. Change the size, toggle the help label and try the disabled state. Tab to the selected segment, move with Left and Right and confirm a grouped action. Open the split menu with Space and dismiss it with Escape. Check that the main action fires only on its own activation. [GUI](../../Tests/GUI.cpp) also replays several keys in one batch. [GUINavigation](../../Tests/GUINavigation.cpp) checks menu alignment, split hit regions and drag ownership. [DrawGUI](../../Tests/DrawGUI.cpp) samples both shared edges around a selected segment at four scales.
+
+For visual checks, open **Controls** in [Studio](../../Examples/README.md#immediate-mode-gui). Tab to the title field and select a range. Compare the first and last list rows, step left across the tabs and switch to high contrast. Resize the window and repeat at a fractional scale. Check the focus outline on all four sides and confirm the highlight moves with the selected item.
+
+For a longer headless [Studio replay](../../Tests/GUIShowcase.cpp), run the following from the repository root. Four fixed seeds each drive 15,000 steps. Drags may span several frames. Each submission checks clipping, layer order, unique IDs, password privacy and a valid workspace snapshot. This replay uses a private clipboard.
+
+```sh
+cmake --preset shared
+cmake --build --preset shared --target GUIShowcaseTest
+Build/Presets/shared/Tests/GUIShowcaseTest --stress
+```
+
+Repeat with `asan` in place of `shared` to check memory safety. Run the longer replay separately from normal CTest timeouts.
+
+On each of macOS, Windows, X11 and Wayland, build the matching [live preset](#live-desktop-presets). Run `LiveGUI` and `LiveAutoGUI` and both GUI examples with `--once`. Record the actual backend, OS, compiler, services, screen scales, input devices and any skipped checks.
+
+1. With [Settings](../../Examples/GUI/Settings.cpp), move between monitors, resize, traverse in both directions, release outside a button and change focus during a drag. Confirm that background scene input receives only unconsumed events. On a Mac trackpad, hold a finger still after releasing the button. Hover must follow the cursor and capture must end on mouse-up. Drag a material into the canvas in Studio. Lift the finger and verify there is only one new node. Repeat using a real gamepad and a direct touch device where available.
+2. In [Studio](../../Examples/GUI/Showcase.cpp), switch only the system accent, then change mode, contrast and motion settings. Check the Theme tab's explicit overrides. Verify the idle loop stops drawing. Open a menu in a scrolled pane, dismiss it with Escape and check restored focus. Compare editing and native candidate positioning across scales and mixed scripts using a real IME.
+3. Inspect roles, names, focus, values, unavailable states and bounds using VoiceOver, Narrator and Orca respectively. Invoke an action and count one edit. Check that the password has no exposed value. Omit a captured control and close a window mid-press. Compare with [MacGUI](../../Tests/MacGUI.mm), [WinGUI](../../Tests/WinGUI.cpp) and the [bridge limitations](../Backends/Window.md#gui-accessibility).
+4. Filter the tree, drag a material onto the graph, edit it and undo. Split, float, resize and redock the inspector. Save, relaunch at a smaller size and verify the clamped panel. Check rejected links after zoom and pan. Verify a desktop file drop remains a distinct Window event. Record host evidence in the [roadmap](Roadmap.md#16-immediate-mode-gui).
 
 ## Desktop foundations
 
@@ -215,7 +259,14 @@ cmake --build Build/Embedded
 ctest --test-dir Build/Embedded --output-on-failure
 ```
 
-Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds six clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check desktop integration, dialog, camera, font, image processing, capture and writer exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete WebP, Vorbis, OpusFile, Ogg and Opus package configurations and checks that Window remains usable when optional components lack required targets. The [DataFormats client](../../Tests/Consumer/Formats.cpp) checks that importing DataFormats brings in Core alone.
+Repeat the install and client steps for the static `all` preset in a separate prefix. With `ALL_MODULES=ON`, [Consumer.cmake](../../Tests/Consumer.cmake) builds eight clients against the installed package. Four request the full component list, use the default import, request Renderer first, or request Window before Renderer. These check desktop integration, dialog, camera, font, image processing, capture and writer exports without opening hardware or a dialog. The Window-first case disables optional codec discovery for its first lookup. The fifth client supplies incomplete WebP, Vorbis, OpusFile, Ogg and Opus package configurations and checks that Window remains usable when optional components lack required targets. The [DataFormats client](../../Tests/Consumer/Formats.cpp) checks that importing DataFormats brings in Core alone. Both [GUI clients](../../Tests/Consumer/GUI.cpp) import GUI first and check that Renderer stays unimported. The DrawGUI case then adds Renderer and draws a completed frame. The full client draws a context.
+
+Stage the `gui` and `renderer` presets separately. Each package should omit the other module’s headers and reject requests for that required component. Confirm a combined install exports just the GUI and Renderer targets for these features. For local embedding with all modules, add `-DALL_MODULES=ON -DDUNE_GUI=ON -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_DATA_FORMATS=ON -DDUNE_MATH=ON` to the embedded configure line.
+
+```sh
+cmake --install Build/Presets/gui --prefix "$PWD/Build/StageGUI"
+cmake -DDUNE_PREFIX="$PWD/Build/StageGUI" -DGUI_ONLY=ON -P Tests/Consumer.cmake
+```
 
 Use a fresh install prefix if the source tree moves, because the consumer cache records the absolute path. Repeat the embedded build in a fresh directory with `-DUSE_FETCH_CONTENT=ON` for local FetchContent. Install `Build/Presets/core` separately and omit `ALL_MODULES` to check a minimal client. Missing required components must fail configuration.
 
@@ -225,16 +276,20 @@ Use a Clang distribution with libFuzzer, including its matching runtimes. On thi
 
 ```sh
 cmake -S . -B Build/Fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
-  -DDUNE_RENDERER=ON -DDUNE_AUDIO=ON -DDUNE_DATA_FORMATS=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_FUZZERS=ON \
+  -DDUNE_RENDERER=ON -DDUNE_GUI=ON -DDUNE_AUDIO=ON -DDUNE_DATA_FORMATS=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_FUZZERS=ON \
   -DDUNE_SANITIZER=address,undefined
 cmake --build Build/Fuzz
 ctest --test-dir Build/Fuzz --output-on-failure
-mkdir -p Build/Fuzz/Images Build/Fuzz/Audio Build/Fuzz/Formats
+mkdir -p Build/Fuzz/Images Build/Fuzz/Audio Build/Fuzz/Formats Build/Fuzz/Workspaces
 cd Build/Fuzz
 ./FuzzImage Images ../../Tests/Fixtures/Images -seed=20261225 -runs=50000 -max_len=4096
 ./FuzzAudio Audio ../../Tests/Fixtures/Audio -seed=20261225 -runs=30000 -max_len=8192
 ./FuzzDataFormats Formats -seed=20261225 -runs=50000 -max_len=8192
+echo 'DUNE-GUI 1 1 0 T 2 1 1 2' >Workspaces/Tabs
+./FuzzWorkspace Workspaces -seed=20261226 -runs=100000 -max_len=65537
 ```
+
+[FuzzWorkspace](../../Tests/FuzzWorkspace.cpp) checks bounded restore and stable encoding after a second restore. Add seeds containing nested splits, floating panels, duplicate references and cycles. It also builds with GUI as the only optional module.
 
 [FuzzDataFormats](../../Tests/FuzzDataFormats.cpp) exercises document round trips, whole tables and chunked CSV/TSV input. Seed `Formats` with small configurations, tables, truncated escapes and a document longer than 4,096 bytes to exercise early rejection.
 
@@ -248,7 +303,7 @@ cmake --build --preset shared --target DuneBenchmark
 Build/Presets/shared/DuneBenchmark
 ```
 
-[Benchmark.cpp](../../Benchmarks/Benchmark.cpp) warms once, then times 21 operations on a steady clock and prints the median and nearest-rank 95th percentile in microseconds. The reported byte count is active data size, excluding allocator overhead, scratch storage, driver allocations and object headers. Each workload returns a checksum. The default transform test updates 65,536 points. Renderer measures two 640 × 480 CPU frames separately. One draws 100 circles. The other strokes a two-segment route with width 3, round caps, a repeating 6-on/4-off pattern and single-sample coverage. Both include the clear. Their checksums count candidate pixels. Use the Renderer tests for pixel correctness. Audio adds 16 looping voices mixed into 4,096 stereo frames at 48 kHz, sharing one source buffer. Two more cases compare linear with windowed-sinc conversion from 48 to 44.1 kHz. Filter setup is outside the measurement. Compare identical configurations, compilers, hardware and power states. Record any new optimization against an unmodified baseline. There is no performance pass/fail threshold.
+[Benchmark.cpp](../../Benchmarks/Benchmark.cpp) warms once, then times 21 operations on a steady clock and prints the median and nearest-rank 95th percentile in microseconds. The reported byte count is active data size, excluding allocator overhead, scratch storage, driver allocations and object headers. Each workload returns a checksum. GUI compares submitting all 100,000 labels against limiting submission to `VisibleGUIRows` in the same 640 × 480 viewport. Compare the command and element counts in the checksums. A third case measures a scrolling list box. These workloads measure CPU submission without drawing or native text. The default transform test updates 65,536 points. Renderer measures two 640 × 480 CPU frames separately. One draws 100 circles. The other strokes a two-segment route with width 3, round caps, a repeating 6-on/4-off pattern and single-sample coverage. Both include the clear. Their checksums count candidate pixels. Use the Renderer tests for pixel correctness. Audio adds 16 looping voices mixed into 4,096 stereo frames at 48 kHz, sharing one source buffer. Two more cases compare linear with windowed-sinc conversion from 48 to 44.1 kHz. Filter setup is outside the measurement. Compare identical configurations, compilers, hardware and power states. Record any new optimization against an unmodified baseline. There is no performance pass/fail threshold.
 
 On a supported Mac run `Build/Presets/shared/DuneBenchmark --metal` to time 4,096 disjoint 8 × 8 translucent sprites on a 512 × 512 target, first with a boundary after every sprite and then with automatic batching. Each sample includes clear, encoding, GPU completion and full readback. The data size counts the target, texture and readback. The checksum samples the final pixel. Use MetalBatching for full image equivalence. The mixed and overlapping cases also compare 2,500 instances of varying width, include the instance data size and sum all final pixels. Record median, p95, dispatch count and peak process memory. Run `DuneRendererEffects` and `DuneRendererEffects --metal` to exercise masks and integer scaling. Expect different tints and edge coverage when the hardware path adds the example shader and MSAA.
 

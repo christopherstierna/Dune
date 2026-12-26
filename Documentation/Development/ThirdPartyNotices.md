@@ -1,11 +1,11 @@
 # Third-party notices
 
-Dune's MIT license (see `LICENSE`) covers its own sources, the generated showcase preview and original image and audio test fixtures. In the source tree, see `Examples/Renderer/Showcase/Preview.png`, `Tests/Fixtures/Images.md` and `Tests/Fixtures/Audio.md`. The fixtures are test inputs only and are excluded from installations. This tree bundles no third-party library sources, fonts, recordings or artwork. The macOS and Windows backends use Apple and Microsoft SDKs and system libraries, subject to their respective platform terms. System fonts stay on the host.
+Dune's MIT license (see `LICENSE`) covers its own sources, the generated showcase previews and original image and audio test fixtures. In the source tree, see `Examples/Renderer/Showcase/Preview.png`, `Examples/GUI/Showcase/Preview.png`, `Tests/Fixtures/Images.md` and `Tests/Fixtures/Audio.md`. The fixtures are test inputs only and are excluded from installations. This tree bundles no third-party library sources, fonts, recordings or artwork. The macOS and Windows backends use Apple and Microsoft SDKs and system libraries, subject to their respective platform terms. System fonts stay on the host.
 
 | Component | Source and license | Role |
 | --- | --- | --- |
 | Unicode character properties | Unicode 18.0.0, [Unicode-3.0 notice](#unicode-data) | TextBuffer grapheme and word navigation in Core |
-| [GIO and GLib](https://gitlab.gnome.org/GNOME/glib) | LGPL, see the installed GLib license and dependencies | Optional Linux [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/) file dialogs |
+| [GIO and GLib](https://gitlab.gnome.org/GNOME/glib) | LGPL, see the installed GLib license and dependencies | Optional Linux [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/) file dialogs, desktop services and [GUI accessibility](../Backends/Window.md#gui-accessibility) |
 | [GTK 3](https://gitlab.gnome.org/GNOME/gtk) | LGPL, see the installed GTK license and dependencies | Optional Linux [Window prompts and Unix print settings](../Backends/Window.md#native-dialogs) |
 | [Xlib](https://gitlab.freedesktop.org/xorg/lib/libx11) | X Consortium, The Open Group, Oracle, Jamey Sharp, Josh Triplett, Red Hat and contributors, MIT/X11 variants in COPYING | X11 backend only |
 | [libXrender](https://gitlab.freedesktop.org/xorg/lib/libxrender/-/blob/master/COPYING) | Keith Packard and SuSE, Inc., permissive X11-style notices in COPYING | Optional X11 ARGB cursors and RandR dependency |

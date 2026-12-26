@@ -272,6 +272,7 @@ public:
   [[nodiscard]] std::expected<void, Error> Request(WindowAction action);
 
 private:
+  friend class detail::WindowPeer;
   std::unique_ptr<detail::WindowPeer> peer;
 };
 

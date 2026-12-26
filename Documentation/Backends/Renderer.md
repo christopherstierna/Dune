@@ -18,6 +18,7 @@ See the [renderer guide](../Modules/Renderer.md) for coordinates, ownership and 
 | Nearest and linear filtering, atlas frames, nine-slice | Tested | Tested | Source only | Tested on macOS |
 | Per-axis clamp, repeat and mirrored repeat | Tested | Tested | Source only | Tested on macOS |
 | Full mip chains and whole-texture trilinear filtering | Tested | CPU generation and Metal filtering tested | Source only | Tested on macOS |
+| [Renderer::DrawGUI](../Modules/GUI.md#drawing-an-overlay) | Joined button edges, focus, selection, clipping and live AppKit presentation passed | Same pixel checks and live Studio passed | Source only | Same pixel checks with Pango on macOS and SDK 1.4.370.0 passed |
 | [The Crossing](../../Examples/README.md#the-crossing) | Headless and AppKit tested | Headless and AppKit tested | Source only | Tested on macOS |
 | [Automatic batching](../Modules/Renderer.md#automatic-batching) | Immediate, one draw per batch | Up to 21 mixed-size draws and instancing tested | Source only | Tested on macOS |
 | Four RGBA8 formats, dynamic masks, multiple contours, pixel-perfect views and anisotropic taps | Tested | Tested | Source only | Tested on macOS |
@@ -92,6 +93,8 @@ These [camera](../Modules/Camera.md) and [font](../Modules/Renderer.md#system-fo
 [Camera](../../Tests/Camera.cpp) and [CameraDevices](../../Tests/CameraDevices.cpp) passed on macOS with simulated streams and snapshots. A separate probe used synthetic AVFoundation sample buffers. Media Foundation and V4L2 probes used substitute interfaces on macOS. Repeat the [native checks](../Development/Verification.md#webcam-capture) with actual devices before drawing conclusions about permissions, format negotiation, control restoration or unplug behavior.
 
 ## Verification
+
+The independent [Renderer test](../../Tests/Renderer.cpp) verified camera, polygon clip and mask restoration on Software, Metal and Vulkan. It also checked shader bindings and parameters on backends with custom shaders. [DrawGUI](../../Tests/DrawGUI.cpp) checks pixel-center scissors, single shared dividers around a selected segment, full focus strokes at group edges and shaped text selection at scales 1, 1.25, 1.5 and 2, ordered drawing, movement of the renderer, foreign images, mixed-direction text, eviction of oversized text runs and preservation of scene transforms, clips, alpha masks and blending. [LiveGUI](../../Tests/LiveGUI.cpp) submits a panel over a scene, supplies synthetic composition and checks automatic text layout, explicit overrides and renderer replacement. The [Studio test](../../Tests/GUIShowcase.cpp) draws at 1× and 1.25×, including a narrow, high-contrast workspace with larger text. The [showcase](../../Examples/GUI/Showcase.cpp) also ran with Pango and Vulkan on macOS. Native DirectWrite, D3D11 and both Linux presentation protocols still require their own hosts. GUI layout and event replay remain available without Renderer. A missing [text engine](#codecs-and-text) leaves drawn text unavailable.
 
 A headless software build requires only the normal Dune platform development tools.
 

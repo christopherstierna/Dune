@@ -32,7 +32,7 @@ See the [application guide](../Documentation/README.md#recipes) for build comman
 | DuneWindowDialogs | [Dialogs](Window/Dialogs.cpp) | Edit an unsaved note and try [12 native dialogs](#native-dialogs) with Window alone. |
 | DuneInputShortcuts | [Shortcuts](Input/Shortcuts.cpp) | Compare logical keys with physical positions. F2 rebinds movement. Try Command+S or Ctrl+S. |
 | DuneWindowDisplays | [Displays](Window/Displays.cpp) | List displays and modes. Use `--watch` for changes, F for fullscreen, Q to quit. Use `--exclusive WIDTH HEIGHT` only for an intentional mode switch. |
-| DuneWindowMultipleWindows | [MultipleWindows](Window/MultipleWindows.cpp) | Compare cursors, icons and touch or pen events in two windows. Press R to reset an icon and F to focus the other window. C centers, P restores, A and U constrain or release resizing, T toggles parenting. |
+| DuneWindowMultipleWindows | [MultipleWindows](Window/MultipleWindows.cpp) | Compare cursors, icons and touch or pen events in two windows. Trackpad contacts on macOS are labeled `indirect contact`. Press R to reset an icon and F to focus the other window. C centers, P restores, A and U constrain or release resizing, T toggles parenting. |
 | DuneInputTextInput | [TextInput](Input/TextInput.cpp) | Compare pre-edit updates, cancellation and committed text. Drop local files where supported. Ctrl or Command with C replaces the clipboard with sample text. V with the same modifier checks the byte count and match. |
 | DuneInputPointerModes | [PointerModes](Input/PointerModes.cpp) | Press S to cycle cursor styles, R for relative input, C for confinement, D for decorations and O for opacity. Escape releases the pointer. Q exits. |
 | DuneInputGamepad | [Gamepad](Input/Gamepad.cpp) | Connect a gamepad, move the left stick and press the lower face button. Add `--vibrate` for a short pulse on supported devices. |
@@ -76,6 +76,36 @@ The window starts with an unsaved note. Close it or press Escape, then choose Ca
 | A, P | View the application credits or inspect the printer settings. No print job is sent. |
 
 See [native support](../Documentation/Backends/Window.md#native-dialogs) if a service is unavailable. Errors appear in the terminal. If the close prompt itself fails, Shift+D explicitly discards the note and exits.
+
+## Immediate-mode GUI
+
+Start with [Replay](GUI/Replay.cpp) for an isolated click or [Settings](GUI/Settings.cpp) for a complete window loop. Settings links `Dune::GUI` and `Dune::Renderer` and calls [`renderer.DrawGUI(ui)`](../Documentation/Modules/GUI.md#drawing-an-overlay) after submitting the controls. [Dune Studio](GUI/Showcase.cpp) combines a [dockable workspace](GUI/Showcase/Studio.hpp) with a [material graph](GUI/Showcase/Graph.hpp). See the [GUI guide](../Documentation/Modules/GUI.md) for the application data and lifetime contracts.
+
+```sh
+cmake --preset gui
+cmake --build --preset gui --target DuneGUIReplay
+Build/Presets/gui/Examples/DuneGUIReplay
+cmake --preset gui-renderer
+cmake --build --preset gui-renderer --target DuneGUISettings DuneGUIShowcase
+Build/Presets/gui-renderer/Examples/DuneGUISettings
+Build/Presets/gui-renderer/Examples/DuneGUIShowcase --workspace Build/Studio.dune
+```
+
+![Dune Studio with a material library, four linked nodes and the selected node’s inspector](GUI/Showcase/Preview.png)
+
+1. Search or expand **Library**. Drag a material to the canvas or select one and choose **Add material**. Change its name, pigment and sheen in **Inspector**. Expand **Transform** and drag the numeric coordinates. Try Undo and Redo.
+2. Drag between compatible pins. Click a link to remove it. Select a group by dragging in empty space, then drag a selected node. Use the wheel to zoom, middle drag or Space and drag to pan, and **Fit graph** to center the nodes. Open the canvas context menu with a secondary click.
+3. In **Controls**, use Tab and Shift+Tab, the arrows and Space or Enter. Try the switches, radio group, document title, masked password, numeric field, speed drag, strength slider and progress bar. Hover or focus the image button for its tooltip. Activate it to float a tools panel. Dismiss **Apply** with Escape. Expand the preferences, choose a preset or a color, and drag the divider next to the list.
+4. Type mixed-direction text into **Notes** and use primary+Z to undo. In **Table**, sort and resize the columns of a 100,000-row model. The program submits only visible rows. **Theme** edits the appearance, radius, text size, spacing, contrast and motion. **Metrics** reports the previous frame’s layout, drawing and focus.
+5. Drag tabs onto other titles, edges or their own page to reorder, split or float. Drag floating titles to redock. If all panels float, drop one at the center or top edge to rebuild the dock. Choose **Workspace → Save layout** or close and reopen with the same path. Only panel placement is saved. Use **Reset panels** or launch with `--reset` to ignore a previous layout.
+
+Open **Controls → Buttons** or launch `DuneGUIShowcase --buttons`. Pick one of the six [button styles](../Documentation/Modules/GUI.md#buttons) and change its size. Toggle **Show label** and **Disable preview** to inspect the help icon. Use **Previous**, **Reset** and **Next** to browse materials. The main split button adds the current material. Its arrow opens a menu to add another. Escape dismisses the menu.
+
+![Studio button styles, size selector, icon preview and split material action](GUI/Showcase/Buttons.png)
+
+A fresh workspace gives **Library** 20% of the width. Saved split positions take precedence. In **Controls**, use the arrow keys to move through the material tabs and list. Compare their highlights with text selected in the document title. Use **Theme** to check the same controls with larger text or high contrast.
+
+At narrow window sizes, **Mode**, **Details** and **Stats** are the compact labels for **Appearance**, **Inspector** and **Metrics**. The interactive showcase saves its layout under the application state directory for `DuneStudio` unless you specify `--workspace FILE`. One-frame and offscreen runs save layout only with an explicit path. Use `--once` for a single window frame, `--software` for the CPU presenter, or `--metal`, `--direct2d` or `--vulkan` for an available hardware backend. The default live backend is Auto. To capture a settled gallery without a window, run `Build/Presets/gui-renderer/Examples/DuneGUIShowcase --gallery --dark --offscreen Build/Controls.qoi`. A `.png` path requests PNG export when available. The workspace preview uses Software with `--offscreen`. Add `--buttons --dark` to capture the button gallery. [Renderer text support](../Documentation/Guides/Build.md#automatic-backend-selection) is needed for drawn text.
 
 ## Renderer
 
