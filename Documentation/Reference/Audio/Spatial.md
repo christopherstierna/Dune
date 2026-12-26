@@ -1,6 +1,6 @@
 # Spatial · Dune Audio
 
-[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Audio/OfflineMix example](../../../Examples/Audio/OfflineMix.cpp)
+[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Audio` and include [`<Dune/Audio/Spatial.hpp>`](../../../Include/Dune/Audio/Spatial.hpp). Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback.
 

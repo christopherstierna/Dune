@@ -1,6 +1,6 @@
 # Style · Dune GUI
 
-[API index](../README.md) · [GUI guide](../../Modules/GUI.md) · [GUI/Showcase example](../../../Examples/GUI/Showcase.cpp)
+[API index](../README.md) · [GUI guide](../../Modules/GUI.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::GUI` and include [`<Dune/GUI/Style.hpp>`](../../../Include/Dune/GUI/Style.hpp). Use one context per window. Submit each visible control once per frame on the main thread. Bounds use logical client units. Layout and event replay work without Renderer or a display.
 

@@ -1,6 +1,6 @@
 # Native · Dune Window
 
-[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Interoperability/Graphics/OpenGL example](../../../Examples/Interoperability/Graphics/OpenGL.cpp)
+[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Native.hpp>`](../../../Include/Dune/Window/Native.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

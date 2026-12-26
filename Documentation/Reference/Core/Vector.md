@@ -1,6 +1,6 @@
 # Vector · Dune Core
 
-[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Math/Projection example](../../../Examples/Math/Projection.cpp)
+[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Vector.hpp>`](../../../Include/Dune/Core/Vector.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

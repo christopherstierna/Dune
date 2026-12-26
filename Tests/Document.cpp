@@ -1,4 +1,4 @@
-#include "../Examples/Window/Document.hpp"
+#include "../Examples/Renderer/Document.hpp"
 
 #include "Check.hpp"
 

@@ -1,6 +1,6 @@
 # Camera · Dune Renderer
 
-[API index](../README.md) · [Camera guide](../../Modules/Camera.md) · [Renderer/Camera example](../../../Examples/Renderer/Camera.cpp)
+[API index](../README.md) · [Camera guide](../../Modules/Camera.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Renderer` and include [`<Dune/Renderer/Camera.hpp>`](../../../Include/Dune/Renderer/Camera.hpp). Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels.
 

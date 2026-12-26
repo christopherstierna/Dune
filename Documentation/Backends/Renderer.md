@@ -62,7 +62,7 @@ Without a suitable codec or text backend the corresponding operation reports `Er
 
 ## CPU image processing
 
-All drawing backends share [Image operations](../../Source/Renderer/ImageProcessing.cpp). The [photo example](../../Examples/Renderer/Photo.cpp) needs no GPU, window or camera. The [webcam preview](../../Examples/Renderer/Webcam.hpp) uses the same filters before uploading each frame. See [CPU image processing](../Modules/Renderer.md#cpu-image-processing) for edge, alpha and color rules.
+All drawing backends share [Image operations](../../Source/Renderer/ImageProcessing.cpp). The [image processing test](../../Tests/ImageProcessing.cpp) needs no GPU, window or camera. The [webcam preview](../../Examples/Renderer/Webcam.hpp) uses the same filters before uploading each frame. See [CPU image processing](../Modules/Renderer.md#cpu-image-processing) for edge, alpha and color rules.
 
 | Operation | Implementation and limits |
 | --- | --- |
@@ -103,11 +103,10 @@ cmake -S . -B Build/RendererChecks -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DDUNE_RENDERER=ON -DDUNE_BUILD_TESTS=ON -DDUNE_BUILD_EXAMPLES=ON
 cmake --build Build/RendererChecks
 ctest --test-dir Build/RendererChecks --output-on-failure -R '^(Renderer|Camera|CameraDevices|ImageProcessing|Webcam|SystemFonts|TextEditing)$'
-Build/RendererChecks/Examples/DuneRendererFont --list
-Build/RendererChecks/Examples/DuneRendererTextureSampling Build/RendererChecks/Sheet.qoi
+Build/RendererChecks/Examples/DuneRendererShowcase --save Build/RendererChecks/Scene.qoi
 ```
 
-On Windows run `Renderer` and `DuneRendererFont` with the SDK and stb available. Check the same tests with static and shared builds. The tests compare each padded paragraph against its natural bitmap on the same host, with separate checks for tint, spacing, invalid input, memory fonts and variable axes. Font substitution and exact rasterization can vary by host. Check the Windows example with an existing COM apartment and on a fresh worker thread to verify application ownership.
+On Windows run `Renderer` and `SystemFonts` with the SDK and stb available. Check the same tests with static and shared builds. The tests compare each padded paragraph against its natural bitmap on the same host, with separate checks for tint, spacing, invalid input, memory fonts and variable axes. Font substitution and exact rasterization can vary by host. Check font discovery on Windows with an existing COM apartment and on a fresh worker thread to verify application ownership.
 
 On an Apple GPU with a logged-in desktop session, enable the extra checks.
 
@@ -117,4 +116,4 @@ cmake --build Build/RendererChecks
 ctest --test-dir Build/RendererChecks --output-on-failure -R 'Renderer|Metal|Presentation'
 ```
 
-The Metal, Vulkan and Direct2D test programs each run the same frame and resource checks as software and compare a 48 × 48 mixed scene to the CPU reference with one byte of tolerance per channel. The presentation smoke tests submit ten frames and resize a live window and check target readback. They do not capture the desktop compositor's output. See [import fuzzing](../Development/Verification.md#import-fuzzing) for the six image seeds and [the verification log](../Development/Roadmap.md#verification-log-and-handoff) for results. Inspect [the interactive example](../../Examples/Renderer/Window.cpp) separately for resizing, display scaling and subjective visual quality.
+The Metal, Vulkan and Direct2D test programs each run the same frame and resource checks as software and compare a 48 × 48 mixed scene to the CPU reference with one byte of tolerance per channel. The presentation smoke tests submit ten frames and resize a live window and check target readback. They do not capture the desktop compositor's output. See [import fuzzing](../Development/Verification.md#import-fuzzing) for the six image seeds and [the verification log](../Development/Roadmap.md#verification-log-and-handoff) for results. Inspect [the interactive example](../../Examples/Renderer/Showcase.cpp) separately for resizing, display scaling and subjective visual quality.

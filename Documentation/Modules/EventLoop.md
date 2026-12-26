@@ -1,14 +1,6 @@
 # Portable keys and timed event loops
 
-Include [`<Dune/Window.hpp>`](../../Include/Dune/Window.hpp) and link `Dune::Window`. Run these examples from a desktop session. They need no optional modules.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneInputShortcuts DuneInputTextInput DuneWindowAnimation
-Build/Presets/core/Examples/DuneInputShortcuts
-Build/Presets/core/Examples/DuneInputTextInput
-Build/Presets/core/Examples/DuneWindowAnimation
-```
+Include [`<Dune/Window.hpp>`](../../Include/Dune/Window.hpp) and link `Dune::Window`.
 
 ## Bind an action
 
@@ -32,7 +24,7 @@ if (const auto *key = event.GetIf<EventKey>()) {
 }
 ```
 
-[Shortcuts](../../Examples/Input/Shortcuts.cpp) prints both labels. Press F2 and a new key to replace the movement binding, then switch layouts and press the same position again. [TextInput](../../Examples/Input/TextInput.cpp) uses the primary modifier with C and V. Copy replaces the clipboard with sample text. Paste reports the byte count without printing clipboard contents. Command is primary on macOS, Control on Windows and Linux.
+The [editor](../../Examples/Renderer/Editor.cpp) binds primary+S to Save As. Command is primary on macOS, Control on Windows and Linux.
 
 * `Shortcut::Matches` checks the press and modifier mask at the event. An extra Shift, Alt, Control or Super prevents a match. Caps Lock matters only when explicitly required. Repeat is off by default. Set `allowRepeat` for repeated actions. The desktop can reserve a key combination before dispatch.
 * `KeyName` returns an English label with static lifetime. The portable set covers Latin A–Z, digits, common punctuation, navigation, modifiers, function and keypad keys. Unmapped symbols, including many non-Latin letters, return `Key::Unknown`. An unsupported physical position returns `PhysicalKey::Unknown`. Unknown bindings never match. Use committed UTF-8 [`EventText`](Window.md#mapping-inputs) for typed characters.
@@ -41,7 +33,7 @@ if (const auto *key = event.GetIf<EventKey>()) {
 
 ## Wait for input or a deadline
 
-The main thread owns the shared queue. Use [`WaitEvent()`](../../Examples/Window/BasicWindow.cpp) for idle tools and [`PollEvent()`](../../Examples/Renderer/Webcam.hpp) to drain input between frames. Use [timed waits](../../Include/Dune/Window/Event.hpp) for a deadline or a worker signal. Do not mix in a separate native event consumer.
+The main thread owns the shared queue. Use [`WaitEvent()`](../../Examples/Renderer/Editor.cpp) for idle tools and [`PollEvent()`](../../Examples/Renderer/Webcam.hpp) to drain input between frames. Use [timed waits](../../Include/Dune/Window/Event.hpp) for a deadline or a worker signal. Do not mix in a separate native event consumer.
 
 ```cpp
 using namespace std::chrono_literals;
@@ -62,7 +54,7 @@ if (status == dune::WaitStatus::Event) {
 | `Timeout` | The deadline has passed. An already expired deadline checks Dune's queue and signals without waiting for native traffic. Use `PollEvent()` to pump the OS without sleeping. |
 | `Closed` | No windows remain. Creating a new window starts with no pending signals from the previous group. |
 
-Only `Event` carries a nonempty payload. The [event-driven animation](../../Examples/Window/Animation.cpp) moves a marker in the title bar. Press Space to pause or resume. It checks the clock even after input, schedules a redraw, and waits indefinitely while paused. A loop that receives constant input should also check its work queue after handling events.
+Only `Event` carries a nonempty payload. The [recorder](../../Examples/Audio/Recorder.cpp) uses timed waits while recording and sleeps until signalled while idle. A loop that receives constant input should also check its work queue after handling events.
 
 ## Signal from a worker
 

@@ -1,6 +1,6 @@
 # TextBuffer · Dune Core
 
-[API index](../README.md) · [TextBuffer guide](../../Modules/TextBuffer.md) · [Core/Editing example](../../../Examples/Core/Editing.cpp)
+[API index](../README.md) · [TextBuffer guide](../../Modules/TextBuffer.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/TextBuffer.hpp>`](../../../Include/Dune/Core/TextBuffer.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

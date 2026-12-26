@@ -3,11 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>org.dune.examples.@example@</string>
+  <string>org.dune.examples.DuneAudioRecorder</string>
   <key>CFBundleName</key>
-  <string>@example@</string>
+  <string>DuneAudioRecorder</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Capture five seconds of microphone input on explicit request.</string>
-  @media_camera@
 </dict>
 </plist>

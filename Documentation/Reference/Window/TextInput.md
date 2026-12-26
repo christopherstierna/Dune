@@ -1,6 +1,6 @@
 # TextInput · Dune Window
 
-[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Renderer/Editor example](../../../Examples/Renderer/Editor.cpp)
+[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/TextInput.hpp>`](../../../Include/Dune/Window/TextInput.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

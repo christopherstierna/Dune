@@ -1,6 +1,6 @@
 # Event · Dune Window
 
-[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Window/BasicWindow example](../../../Examples/Window/BasicWindow.cpp)
+[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Event.hpp>`](../../../Include/Dune/Window/Event.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 
@@ -215,7 +215,7 @@ Application foreground or background transition.
 
 ## EventKey
 
-See [Shortcuts](../../../Examples/Input/Shortcuts.cpp) for physical and logical bindings. Consume committed [text input](../../../Examples/Input/TextInput.cpp) separately.
+See [portable shortcuts](../../Modules/EventLoop.md#bind-an-action) for physical and logical bindings. Consume committed [text input](../../Modules/Window.md#editing-text) separately.
 
 ```cpp
 struct EventKey
@@ -396,7 +396,7 @@ Pump the native application on the main thread, returning an empty event if idle
 
 ## WaitEvent
 
-Use this for an idle app like [BasicWindow](../../../Examples/Window/BasicWindow.cpp). The main thread sleeps until it can deliver a queued event. A close request leaves the owner alive. Route by `event.Window()` and leave the loop to destroy the owner. Native connection errors throw `std::runtime_error`. For worker signals and deadlines use [WaitEventUntil](#waiteventuntil).
+Use this for an idle app like [Editor](../../../Examples/Renderer/Editor.cpp). The main thread sleeps until it can deliver a queued event. A close request leaves the owner alive. Route by `event.Window()` and leave the loop to destroy the owner. Native connection errors throw `std::runtime_error`. For worker signals and deadlines use [WaitEventUntil](#waiteventuntil).
 
 ```cpp
 Event WaitEvent()
@@ -434,7 +434,7 @@ A timed wait owns the delivered event. Other outcomes leave it empty.
 
 ## WaitEventUntil
 
-See [scheduled animation](../../../Examples/Window/Animation.cpp). Recheck the clock while processing input, since a busy queue can delay the timeout.
+See [timed waits](../../Modules/EventLoop.md#wait-for-input-or-a-deadline). Recheck the clock while processing input, since a busy queue can delay the timeout.
 
 ```cpp
 EventWaitResult WaitEventUntil(Clock::time_point deadline)

@@ -2,7 +2,7 @@
 
 The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification), [1.4](Roadmap.md#14-native-dialogs), [1.5](Roadmap.md#15-desktop-application-integration) and [1.6](Roadmap.md#16-immediate-mode-gui) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.6.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
 
-For a first example of [1.1.1](#111-portable-keyboard-input), follow Escape from native translation through [event replay](../../Tests/Events.cpp) to [PointerModes](../../Examples/Input/PointerModes.cpp), [The Crossing](../../Examples/Renderer/Showcase/Scene.hpp) and [Webcam](../../Examples/Renderer/Webcam.hpp). Try [Shortcuts](../../Examples/Input/Shortcuts.cpp) to rebind a physical key.
+For a first example of [1.1.1](#111-portable-keyboard-input), follow Escape from native translation through [event replay](../../Tests/Events.cpp) to [The Crossing](../../Examples/Renderer/Showcase/Scene.hpp) and [Webcam](../../Examples/Renderer/Webcam.hpp). See [portable bindings](../Modules/EventLoop.md#bind-an-action).
 
 Follow the [module boundaries](../Architecture/Overview.md). Core stays independent of Window. Audio links Core, Renderer links Window and Math stays header-only. GUI links Window. Build `Renderer::DrawGUI` and the combined examples only when both GUI and Renderer are enabled. Keep native types private and use the [existing packages and native SDKs](../Guides/Build.md#automatic-backend-selection).
 
@@ -12,7 +12,7 @@ Follow the [module boundaries](../Architecture/Overview.md). Core stays independ
 
 Extend [Window events](../../Include/Dune/Window/Event.hpp) with logical keys that follow the layout, physical key positions, readable names and an unknown value. Preserve native `scanCode` and `keyCode`, existing event construction and [committed text](../Modules/Window.md#mapping-inputs). Support configurable bindings, modifier combinations and repeat filtering. A primary shortcut uses Command on macOS and Control on Windows and Linux.
 
-**Check** — Extend [Events](../../Tests/Events.cpp) with unknown keys, press/repeat/release, focus loss and replay. Use a shortcut inspector and [TextInput](../../Examples/Input/TextInput.cpp) to verify copy/paste and a layout change. A physical binding should stay on the same key.
+**Check** — Extend [Events](../../Tests/Events.cpp) with unknown keys, press/repeat/release, focus loss and replay. Use [portable shortcuts](../Modules/EventLoop.md#bind-an-action) and [Editor](../../Examples/Renderer/Editor.cpp) to verify copy/paste and a layout change. A physical binding should stay on the same key.
 
 ### 1.1.2 Native file and directory dialogs
 
@@ -46,7 +46,7 @@ Add [Core](../Modules/Core.md) path queries for per-application configuration, d
 
 Extend [Window](../../Include/Dune/Window.hpp) with observed focus, visibility, minimized and maximized state alongside existing action requests. Add centering on a selected monitor, aspect ratio constraints, parent relationships, placement snapshots and restoration. Connect `RequestRedraw` to [1.1.3](#113-event-loop-control).
 
-**Check** — Use [MultipleWindows](../../Examples/Window/MultipleWindows.cpp) and [Windows](../../Tests/Windows.cpp) to exercise placement restoration after a scale change or monitor removal, parent teardown and repeated resize. Preserve peer addresses and IDs. Check [capabilities](../Backends/Window.md) before requesting placement, especially on Wayland.
+**Check** — Use [Windows](../../Tests/Windows.cpp) to exercise placement restoration after a scale change or monitor removal, parent teardown and repeated resize. Preserve peer addresses and IDs. Check [capabilities](../Backends/Window.md) before requesting placement, especially on Wayland.
 
 ### 1.1.6 Diagnostics and system information
 
@@ -163,7 +163,7 @@ Start with portable WAVE output for 16-bit and 24-bit integer PCM and 32-bit flo
 
 Extend [Camera](../../Include/Dune/Renderer/Camera.hpp) with format enumeration, resolution, frame rate, capture format and buffering preferences. Support exact and best-match requests. Report the negotiated mode, timestamps and available dropped-frame statistics. Preserve `Camera::Open(id)`, explicit device selection and ownership of returned images.
 
-**Check** — Extend [Camera](../../Tests/Camera.cpp) with simulated mode lists, rejection of unavailable exact modes, best-match selection and size limits. Show requested and actual modes in the [camera example](../../Examples/Renderer/Camera.cpp). Verify on AVFoundation, Media Foundation and V4L2 with [physical devices](Verification.md#webcam-capture).
+**Check** — Extend [Camera](../../Tests/Camera.cpp) with simulated mode lists, rejection of unavailable exact modes, best-match selection and size limits. Show requested and actual modes in the [camera example](../../Examples/Renderer/Webcam.cpp). Verify on AVFoundation, Media Foundation and V4L2 with [physical devices](Verification.md#webcam-capture).
 
 ### 1.3.5 Camera controls
 
@@ -193,7 +193,7 @@ Combine [1.3.1](#131-microphone-and-audio-capture) and [1.3.4](#134-camera-confi
 
 ### 1.4.2 Native dialogs
 
-**Implemented.** See the [12 dialogs and test evidence](Roadmap.md#14-native-dialogs), [usage guide](../Modules/Window.md#native-dialogs), [API reference](../Reference/Window/Dialog.md) and [example](../../Examples/Window/Dialogs.cpp). Follow the [file dialog conventions](../Modules/Window.md#choose-files-and-directories) for main-thread ownership, a live parent window, bounded UTF-8 options and distinct results for selection, cancellation and failure. Keep native types private. Report `Unsupported` when the requested dialog is unavailable.
+**Implemented.** See the [12 dialogs and test evidence](Roadmap.md#14-native-dialogs), [usage guide](../Modules/Window.md#native-dialogs), [API reference](../Reference/Window/Dialog.md) and [editor](../../Examples/Renderer/Editor.cpp). Follow the [file dialog conventions](../Modules/Window.md#choose-files-and-directories) for main-thread ownership, a live parent window, bounded UTF-8 options and distinct results for selection, cancellation and failure. Keep native types private. Report `Unsupported` when the requested dialog is unavailable.
 
 | Dialog | First behavior to verify |
 | --- | --- |
@@ -214,7 +214,7 @@ Combine [1.3.1](#131-microphone-and-audio-capture) and [1.3.4](#134-camera-confi
 
 ## 1.5 Desktop application integration
 
-**Implemented.** See the [API and guides](../Modules/Window.md#desktop-integration), [four examples](../../Examples/README.md#desktop-integration), [backend limits](../Backends/Window.md#desktop-integration) and [decision 036](../Decisions/Index.md#036--desktop-commands-and-services). The original requirements and checks follow. Use the [1.5 evidence](Roadmap.md#15-desktop-application-integration) and [desktop test plan](Verification.md#desktop-integration) for outstanding platform work.
+**Implemented.** See the [API and guides](../Modules/Window.md#desktop-integration), [desktop checks](Verification.md#desktop-integration), [backend limits](../Backends/Window.md#desktop-integration) and [decision 036](../Decisions/Index.md#036--desktop-commands-and-services). The original requirements and checks follow. Use the [1.5 evidence](Roadmap.md#15-desktop-application-integration) and [desktop test plan](Verification.md#desktop-integration) for outstanding platform work.
 
 ### 1.5.1 Native menu bars
 
@@ -236,7 +236,7 @@ Reuse the menu model and command routing. Open a native popup for a specific win
 
 ### 1.5.3 Application commands and shortcuts
 
-Give each action a stable ID independent of its label and menu position. Define application and focused-window scopes and resolve conflicts deterministically. Reuse [`dune::Shortcut`](../../Examples/Input/Shortcuts.cpp) and `Modifier::Primary`. Route menu, tray and keyboard activations through one `EventCommand` in the [shared event queue](../Modules/Window.md#running-the-event-loop). Use the owning window ID or zero for application commands. Enqueue in FIFO order and defer application code until event consumption.
+Give each action a stable ID independent of its label and menu position. Define application and focused-window scopes and resolve conflicts deterministically. Reuse [`dune::Shortcut`](../Modules/EventLoop.md#bind-an-action) and `Modifier::Primary`. Route menu, tray and keyboard activations through one `EventCommand` in the [shared event queue](../Modules/Window.md#running-the-event-loop). Use the owning window ID or zero for application commands. Enqueue in FIFO order and defer application code until event consumption.
 
 **Check** — Bind Save to Command+S or Ctrl+S and switch windows. Verify disabled and unknown commands, shortcut rebinding, repeat handling and layout changes. A consumed accelerator must produce no duplicate command or stray text. Preserve key state and IME composition.
 

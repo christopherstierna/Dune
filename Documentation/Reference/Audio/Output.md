@@ -1,6 +1,6 @@
 # Output · Dune Audio
 
-[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Audio/StreamPlayback example](../../../Examples/Audio/StreamPlayback.cpp)
+[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Audio` and include [`<Dune/Audio/Output.hpp>`](../../../Include/Dune/Audio/Output.hpp). Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback.
 
@@ -107,7 +107,7 @@ Change to one audio endpoint. A switched default can produce changes for both en
 
 ## AudioDeviceMonitor
 
-See [device discovery](../../Modules/Audio.md#device-discovery-and-hotplug) and [the audio inspector](../../../Examples/Audio/Devices.cpp).
+See [device discovery](../../Modules/Audio.md#device-discovery-and-hotplug) and [input tests](../../../Tests/AudioInput.cpp).
 
 ```cpp
 class AudioDeviceMonitor

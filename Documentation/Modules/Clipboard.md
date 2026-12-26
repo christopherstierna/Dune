@@ -1,14 +1,6 @@
 # Exchange clipboard data
 
-Link `Dune::Window` and include `<Dune/Window.hpp>`. Use the main thread with a live window. The [clipboard example](../../Examples/Window/Clipboard.cpp) works with every optional module off. Launch it in a desktop session.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowClipboard
-Build/Presets/core/Examples/DuneWindowClipboard
-```
-
-Press V to list recognized formats and read image dimensions. C replaces the system clipboard with a two-by-two RGBA sample. Leave the example running to serve other clients on Linux. Try V after copying a small image from another application. Use [ClipboardText and SetClipboardText](Window.md#clipboard-and-file-drops) for ordinary UTF-8 text.
+Link `Dune::Window` and include `<Dune/Window.hpp>`. Use the main thread with a live window. Use [ClipboardText and SetClipboardText](Window.md#clipboard-and-file-drops) for ordinary UTF-8 text.
 
 [GUI text fields](GUI.md#editing-text) use these text operations for primary+C, X and V. For deterministic replay, supply a private string in `GUIInput::clipboard`. Password fields suppress copying and cutting.
 

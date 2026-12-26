@@ -17,6 +17,8 @@ On Windows and Linux, supply **stb** for Renderer and **miniaudio** for Audio be
 
 ## Standard build
 
+Enable `DUNE_BUILD_EXAMPLES` and Renderer to build the [visual applications](../../Examples/README.md). The `DuneExamples` target includes Studio with GUI and Recorder with both GUI and Audio. Without Renderer this target is empty.
+
 From the repository root, build and install Core and Window to a local prefix.
 
 ```sh
@@ -35,7 +37,7 @@ Choose any combination of the following five switches at configuration time. The
 | `-DDUNE_DATA_FORMATS=ON` | `Dune::DataFormats` | [JSON, YAML, TOML and delimited tables](../Modules/DataFormats.md). Links Core. |
 | `-DDUNE_MATH=ON` | `Dune::Math` | Header-only matrices, quaternions and geometry. Links Core. |
 
-Use `cmake --preset gui` for headless replay and `cmake --preset gui-renderer` for the [showcase](../../Examples/README.md#immediate-mode-gui). The latter enables `-DDUNE_GUI=ON -DDUNE_RENDERER=ON`, which adds [`Renderer::DrawGUI`](../Modules/GUI.md#drawing-an-overlay) to Renderer. Link `Dune::GUI` and `Dune::Renderer` to submit and draw controls. GUI alone needs neither stb nor miniaudio. Renderer alone includes the overlay state API and has no GUI dependency.
+Use `cmake --preset gui` for headless GUI tests and `cmake --preset gui-renderer` for the [showcase](../../Examples/README.md#immediate-mode-gui). The latter enables `-DDUNE_GUI=ON -DDUNE_RENDERER=ON`, which adds [`Renderer::DrawGUI`](../Modules/GUI.md#drawing-an-overlay) to Renderer. Link `Dune::GUI` and `Dune::Renderer` to submit and draw controls. GUI alone needs neither stb nor miniaudio. Renderer alone includes the overlay state API and has no GUI dependency.
 
 For a shared build with all modules, use a separate build directory and install prefix.
 
@@ -128,7 +130,7 @@ The [manifest features](../../vcpkg.json) describe packages to provision ahead o
 
 Audio includes WAVE and FLAC writers without extra packages. The [codec checks](../../CMake/AudioCodecs.cmake) detect each Ogg encoder independently of the decoders. Use `dune::SupportsAudioEncoding(format)` to check [export support](../Modules/AudioWriter.md) at runtime. A [static Audio installation](../../CMake/DuneConfig.cmake.in) requires the same enabled codec dependencies through the discovery route used at build time. With shared Audio, supply the linked libraries at runtime.
 
-Window uses the system SDKs for [desktop integration](../Backends/Window.md#desktop-integration). The macOS notification example builds as an application bundle. Windows uses system shell, colorization, registry and address conversion libraries.
+Window uses the system SDKs for [desktop integration](../Backends/Window.md#desktop-integration). Windows uses system shell, colorization, registry and address conversion libraries.
 
 Linux discovers GIO for file selection, appearance, notifications, tray integration, browser launch and the optional [GUI accessibility bridge](../Backends/Window.md#gui-accessibility). GUI replay and submission work without GIO. Rendering GUI text on Linux requires the optional Renderer text packages in the table above. It discovers GTK 3 for [X11 context menus](../Backends/Window.md#desktop-integration) and the other [Window dialogs](../Backends/Window.md#native-dialogs) independently. Missing services return `Unsupported`. A static Linux installation requires the same enabled development packages when importing Window or Renderer. With shared Window, provide the linked libraries at runtime. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
 
@@ -151,7 +153,7 @@ On Windows use a matching Windows triplet and omit the X11 feature. For Linux Wa
 
 ### Platform capabilities
 
-* **macOS** uses Core Audio and AudioToolbox for Audio, with AVFoundation and Foundation for [microphone authorization](../../Source/Audio/Microphone.mm). Renderer uses ImageIO and CoreText, plus AVFoundation, CoreMedia and CoreVideo for [camera capture](../Modules/Camera.md). Add a nonempty `NSMicrophoneUsageDescription` to the host app’s Info.plist before opening a microphone and `NSCameraUsageDescription` before opening a camera. The [recorder and synchronization examples](../../Examples/CMakeLists.txt) embed their [usage descriptions](../../Examples/Media/Usage.plist.in) in the executable. The synchronization example supplies both descriptions for its optional live mode.
+* **macOS** uses Core Audio and AudioToolbox for Audio, with AVFoundation and Foundation for [microphone authorization](../../Source/Audio/Microphone.mm). Renderer uses ImageIO and CoreText, plus AVFoundation, CoreMedia and CoreVideo for [camera capture](../Modules/Camera.md). Add a nonempty `NSMicrophoneUsageDescription` to the host app’s Info.plist before opening a microphone and `NSCameraUsageDescription` before opening a camera. See how [the examples](../../Examples/CMakeLists.txt) embed usage descriptions for [Recorder](../../Examples/Audio/Recorder.plist) and [Webcam](../../Examples/Renderer/Camera.plist).
 * **Windows** uses IMM32, User32 and XInput for composition, touch, pen and controllers. Renderer uses DirectWrite, Direct2D, WIC, COM and Media Foundation. Use a Windows SDK with IDWriteTextLayout4. Private fonts and variations require the corresponding DirectWrite interfaces at runtime.
 * **Linux** uses V4L2 for cameras when `linux/videodev2.h` is available. CMake checks for `linux/joystick.h` for joystick input and Linux input headers enable evdev rumble. Without joystick support `Gamepads()` returns `Unsupported`. The renderer discovers [Pango](../Backends/Renderer.md#codecs-and-text) automatically. Without it `LayoutText` reports `Unsupported`.
 * **X11** builds with Xlib alone. XRender enables custom cursors. Monitor enumeration needs Xrandr, Xrender and Xext development files and RandR 1.3+ at runtime. [Touch](../Backends/Window.md#touch-on-linux) needs Xi, Xext, Xfixes, XInput2.h and a server with XInput 2.2+. Check `Window::Capabilities()` for runtime support. X11 selections and drops use Xlib.

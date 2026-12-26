@@ -1,6 +1,6 @@
 # Commands, menus and browser links
 
-[Window guide](Window.md) · [Command API](../Reference/Window/Commands.md) · [Window methods](../Reference/Window/Window.md#window) · [Two documents](../../Examples/Window/Commands.cpp)
+[Window guide](Window.md) · [Command API](../Reference/Window/Commands.md) · [Window methods](../Reference/Window/Window.md#window)
 
 Link `Dune::Window` and include `<Dune/Window.hpp>`. All operations run on the window thread while at least one window is alive. Start by giving each action a nonzero 64-bit ID. A label, shortcut or position can change without changing the ID.
 
@@ -28,7 +28,7 @@ std::expected<void, dune::Error> Configure(dune::Window &owner, bool dirty) {
 
 Call `Configure` for each document. Use `SetCommands` again to update Save after an edit or a successful write. Each call replaces the whole list and refreshes the installed bar. Dune copies the data. A moved window retains its actions and pending events. To remove an action, first detach any references with `SetMenuBar({})` or install a new menu.
 
-Route [EventCommand](../Reference/Window/Event.md#eventcommand) by `event.Window()` and `command->id`. A menu choice, a keyboard shortcut and `owner.InvokeCommand(1)` each add one action to the same queue. Dispatch application code when reading the event. In [Commands](../../Examples/Window/Commands.cpp) the Save handler opens a file panel. Cancel keeps the note dirty. Closing either example window ends the demonstration, including any unsaved edits. See [the close decision](Window.md#closing-an-edited-document) for a save prompt.
+Route [EventCommand](../Reference/Window/Event.md#eventcommand) by `event.Window()` and `command->id`. A menu choice, a keyboard shortcut and `owner.InvokeCommand(1)` each add one action to the same queue. Dispatch application code when reading the event. See [the close decision](Window.md#closing-an-edited-document) for a save prompt.
 
 ## Scopes and conflicts
 
@@ -64,4 +64,4 @@ Application actions can use the unique roles `About`, `Settings` and `Quit`. Put
 
 Call [OpenInBrowser](../Reference/Window/Commands.md#openinbrowser) from a Help command. Pass an absolute ASCII HTTP or HTTPS URL up to 8192 bytes. Use a DNS name, IPv4 address or bracketed IPv6 address and an optional port from 1 to 65535. Percent-encode spaces and non-ASCII bytes. Credentials, malformed escapes, embedded NUL, other schemes and relative paths are rejected.
 
-The request goes directly to the desktop with its query and fragment intact. Success means acceptance. The browser handles navigation and any page errors. Expect `Unsupported` without a handler or service and `Platform` if dispatch fails. The [example](../../Examples/Window/Commands.cpp) opens the CMake manual on Help or F1.
+The request goes directly to the desktop with its query and fragment intact. Success means acceptance. The browser handles navigation and any page errors. Expect `Unsupported` without a handler or service and `Platform` if dispatch fails.

@@ -1,6 +1,6 @@
 # Interpolation · Dune Core
 
-[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Animation/Keyframes example](../../../Examples/Animation/Keyframes.cpp)
+[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Interpolation.hpp>`](../../../Include/Dune/Core/Interpolation.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

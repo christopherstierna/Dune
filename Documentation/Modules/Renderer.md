@@ -31,12 +31,11 @@ This offscreen example needs no window or display connection. Replace the first 
 | Example | What to try |
 | --- | --- |
 | [The Crossing](../../Examples/Renderer/Showcase.cpp) | Explore an animated composition. Press 1, 2 and 3 to see the layers. [Controls and export](../../Examples/README.md#the-crossing). |
-| [Window](../../Examples/Renderer/Window.cpp) | Pass `--list-backends` to check availability or `--auto` to open a window and print the selected backend. |
-| [TextureSampling](../../Examples/Renderer/TextureSampling.cpp) | Pass `sheet.qoi` for a comparison of addressing and filtering, or `--metal sheet.qoi` on a supported Mac. |
-| [Photo](../../Examples/Renderer/Photo.cpp) | Make a [thumbnail](#cpu-image-processing) on the CPU and inspect its histogram. |
+| [Editor](../../Examples/Renderer/Editor.cpp) | Select and replace text across lines, then save the note. |
+
 | [Webcam](../../Examples/Renderer/Webcam.cpp) | [Show live video](Camera.md#show-live-video) with a single texture. Press F to cycle CPU filters. |
-| [Camera](../../Examples/Renderer/Camera.cpp) | [Capture a frame](Camera.md) to an `Image` and save or display it. |
-| [Font](../../Examples/Renderer/Font.cpp) | [Choose a system font](#system-fonts-and-font-picking), load a private face or export a text sample. |
+| [Dune Studio](../../Examples/GUI/Showcase.cpp) | Edit and connect nodes in a dockable workspace. |
+| [Recorder](../../Examples/Audio/Recorder.cpp) | Draw waveform peaks alongside GUI controls. |
 
 ## Choosing a backend
 
@@ -75,13 +74,7 @@ if (!probe) {
 
 Call `renderer.Diagnostics()` on the renderer's thread to inspect the existing device. The result owns the original `requested` policy and actual `backend`. After an automatic retry, `fallback` identifies the failed GPU backend and contains its `Error`. The selection and warning still occur once, during construction. Adapter `name`, `vendor` and `driverVersion` are optional and absent for Software. Vulkan driver versions are raw decimal values whose encoding varies by vendor. See the [backend matrix](../Backends/Renderer.md).
 
-`windowAttached` distinguishes a window target from an offscreen probe. Check `EndFrame()` separately for presentation errors. The [system information viewer](../../Examples/Window/SystemInfo.cpp) prints selection details, including unavailable fields. Pass `--metal`, `--direct2d`, `--vulkan` or `--software` to test an explicit request. On a desktop, add `--window` to submit a live frame and close the window when done.
-
-```sh
-cmake --preset renderer
-cmake --build --preset renderer --target DuneWindowSystemInfo
-Build/Presets/renderer/Examples/DuneWindowSystemInfo
-```
+`windowAttached` distinguishes a window target from an offscreen probe. Check `EndFrame()` separately for presentation errors.
 
 ## The Crossing
 
@@ -158,7 +151,7 @@ By default, Dune stores straight-alpha RGBA8 and interpolates gradients in encod
 | `DestinationOver` | Place the source behind existing pixels. |
 | `DestinationOut`, `DestinationIn` | Erase or retain the destination according to source opacity. Source RGB is ignored. |
 
-The seven color modes from `Multiply` through `Exclusion` keep source-over alpha and blend only the overlap. For destination masks, let `a` be source opacity and `c` be coverage. Multiply destination alpha by `1 - c*a` for `DestinationOut` or `1 - c*(1-a)` for `DestinationIn`. Uncovered and clipped pixels stay unchanged. To mask a whole layer, draw a sprite that spans it, including transparent texels. [BlendModes](../../Examples/Renderer/BlendModes.cpp) draws into a transparent render target and places the result over a checkerboard.
+The seven color modes from `Multiply` through `Exclusion` keep source-over alpha and blend only the overlap. For destination masks, let `a` be source opacity and `c` be coverage. Multiply destination alpha by `1 - c*a` for `DestinationOut` or `1 - c*(1-a)` for `DestinationIn`. Uncovered and clipped pixels stay unchanged. To mask a whole layer, draw a sprite that spans it, including transparent texels.
 
 ## Automatic batching
 
@@ -166,7 +159,7 @@ Automatic GPU batches hold up to `GetCapabilities().maxBatchDraws` consecutive d
 
 `DrawInstances(prototype, instances)` shares texture and sampling settings. Each `SpriteInstance` supplies its own position, origin, scale, rotation and tint. The batcher preserves order across instances, triangles and surrounding draws. `FillTriangles` accepts either a sequence of triples or indexed vertices. Check [Batching](../../Tests/Batching.cpp) for comparisons against explicit boundaries.
 
-`Statistics().draws` counts nonempty operations, including clears. `Statistics().batches` includes the currently open group. Call `FlushBatch()` during a frame to force a boundary for comparisons. It neither commits the frame nor waits for hardware. The renderer ends the last group automatically before presentation. Run [Effects](../../Examples/Renderer/Effects.cpp) with `--metal` on a supported Mac to compare the counters with software.
+`Statistics().draws` counts nonempty operations, including clears. `Statistics().batches` includes the currently open group. Call `FlushBatch()` during a frame to force a boundary for comparisons. It neither commits the frame nor waits for hardware. The renderer ends the last group automatically before presentation.
 
 ## Color, masks and effects
 
@@ -176,20 +169,11 @@ Use `PushAlphaMask(texture)` to multiply coverage by the alpha of a texture matc
 
 On supporting window backends `SetVsync(false)` requests presentation without a vertical wait between frames. The compositor can still throttle presentation. `SetMultisampling(true)` during a frame enables four hardware shape coverage samples on supported Metal devices. It resolves a coverage mask before one center color evaluation. Sprites still use the selected texture filter. `SetAntialiasing` provides portable four-point coverage.
 
-Compile trusted Metal function bodies with `CreateShader` between frames. The function returns a `float4` and receives straight working-space `color`, framebuffer `pixel`, shape-space `local`, four `uniforms` vectors and a read-only `image` for the first sampled texture level. A non-sprite uses a fallback texel. Direct2D and Vulkan with shaderc accept an HLSL function body returning `float4` with the same `color`, `pixel`, `local` and `uniforms` names. Use `unpackColor(image[y * sourceSize.x + x])` for an HLSL texture lookup. Keep texture reads in range. Color runs after tinting and before coverage and compositing. `SetShader` copies parameters during a frame and `ResetShader` restores normal paint. Do not compile untrusted input. Check errors and `customShaders`. [Effects](../../Examples/Renderer/Effects.cpp) also works without programmable hardware.
+Compile trusted Metal function bodies with `CreateShader` between frames. The function returns a `float4` and receives straight working-space `color`, framebuffer `pixel`, shape-space `local`, four `uniforms` vectors and a read-only `image` for the first sampled texture level. A non-sprite uses a fallback texel. Direct2D and Vulkan with shaderc accept an HLSL function body returning `float4` with the same `color`, `pixel`, `local` and `uniforms` names. Use `unpackColor(image[y * sourceSize.x + x])` for an HLSL texture lookup. Keep texture reads in range. Color runs after tinting and before coverage and compositing. `SetShader` copies parameters during a frame and `ResetShader` restores normal paint. Do not compile untrusted input. Check errors and `customShaders`.
 
 ## CPU image processing
 
 Link `Dune::Renderer` and include [Image.hpp](../../Include/Dune/Renderer/Image.hpp). These edits work on ordinary RGBA pixels without a window, renderer instance or GPU. They return an independent image in `std::expected<Image, Error>`. The original stays available on success and failure.
-
-The [Photo example](../../Examples/Renderer/Photo.cpp) takes a centered square crop, resizes it to 160 × 160, turns it clockwise, adjusts the tones and sharpens the result. Run it without arguments for a generated color chart. Supply an input and a destination to save a thumbnail. [SaveQoi](#import-and-typography) replaces an existing destination.
-
-```sh
-cmake --preset renderer
-cmake --build --preset renderer --target DuneRendererPhoto
-Build/Presets/renderer/Examples/DuneRendererPhoto
-Build/Presets/renderer/Examples/DuneRendererPhoto Tests/Fixtures/Images/Chunks.qoi Build/Thumbnail.qoi
-```
 
 For example, reduce two opaque pixels to one and count its red value. Linear-light interpolation gives sRGB byte 188 for the midpoint between black and white.
 
@@ -288,7 +272,7 @@ When libwebp and libwebpdemux are available, `ImportImage` checks the RIFF size 
 
 `SystemFonts()` lists installed faces without opening a display. The sorted snapshot owns each family and style name. Call it again to refresh after installing or removing fonts. On Linux this requires the [Pango text backend](../Backends/Renderer.md#codecs-and-text). A system with no installed faces can return an empty list. Missing backend support returns `ErrorCode::Unsupported`.
 
-Use the [Font example](../../Examples/Renderer/Font.cpp) with `--list` to see the names on this host. Try `--system "Helvetica" "Bold" Build/Label.qoi` with a family and style from your list. To make a selection in code, pass both names into the layout while the strings are alive.
+To select an installed font, pass both names into the layout while the strings are alive.
 
 ```cpp
 auto fonts = dune::SystemFonts();
@@ -305,7 +289,7 @@ if (!fonts) {
 
 `FindSystemFont` ignores ASCII case. Omit the style to prefer a regular face, with the first face in that family as a fallback. A missing family or explicitly requested style returns an empty optional. Keep the returned spelling when passing names to a backend. Setting `fontFace` requires a matching installed face, so a stale selection can return `Unsupported`. To allow substitution, use `fontName` alone. Missing glyphs still use native fallback. Use `faceIndex` for private font data and leave `fontFace` empty.
 
-On the main thread, pass a live window to `PickFont` to open a modal dialog. Keep the window alive until the call returns. The dialog runs a nested native event loop. AppKit shows family and style menus with a preview. Windows shows the system font dialog for available scalable TrueType faces and converts the selection to DirectWrite names. Set the em size separately in Dune, even if the native dialog shows a size field. Try `DuneRendererFont --pick Build/Label.qoi` on either desktop.
+On the main thread, pass a live window to `PickFont` to open a modal dialog. Keep the window alive until the call returns. The dialog runs a nested native event loop. AppKit shows family and style menus with a preview. Windows shows the system font dialog for available scalable TrueType faces and converts the selection to DirectWrite names. Set the em size separately in Dune, even if the native dialog shows a size field.
 
 ```cpp
 auto choice = dune::PickFont(window);

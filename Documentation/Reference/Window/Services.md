@@ -1,6 +1,6 @@
 # Services · Dune Window
 
-[API index](../README.md) · [Services guide](../../Modules/Services.md) · [Window/Services example](../../../Examples/Window/Services.cpp)
+[API index](../README.md) · [Services guide](../../Modules/Services.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Services.hpp>`](../../../Include/Dune/Window/Services.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

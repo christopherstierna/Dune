@@ -15,7 +15,7 @@ cmake -S . -B Build/Wayland -G Ninja -DDUNE_WINDOW_BACKEND=Wayland \
   -DDUNE_TEST_LIVE=ON
 cmake --build Build/Wayland
 ctest --test-dir Build/Wayland --output-on-failure -R '^(Events|Desktop|Windows|TextInput|Renderer|TextEditing|Presentation)$'
-Build/Wayland/Examples/DuneWindowBasicWindow
+Build/Wayland/Examples/DuneRendererShowcase
 ```
 
 [Protocol discovery](../../CMake/WaylandProtocols.cmake) looks for the host `wayland-scanner`, the `wayland-protocols` pkg-config data directory, per-extension XML files and a C compiler. When supplied, it generates private C bindings in the build tree. No scanner or protocol data is needed by installed consumers. Without these tools the backend retains ordinary pointer input. Inspect the configure message and the live capability flags.
@@ -90,8 +90,8 @@ Core output geometry supplies a position hint. The logical extent is estimated f
 
 1. Run the tests above, then repeat with `DUNE_RENDERER=OFF` and a shared library build.
 2. Open two windows, move keyboard and pointer focus between them, hold a repeating key, change layout and close each window independently. Verify focus loss clears pressed input.
-3. Run [PointerModes](../../Examples/Input/PointerModes.cpp) with and without the optional bindings. Check refused activation, release before activation, Escape, compositor unlock, seat removal and switching windows. Verify that a single movement produces one motion stream. Try a compositor without the globals.
-4. Exercise runtime decoration changes, size constraints, fullscreen and restore in floating and tiled configurations. Move between outputs of different integer scales and inspect both logical and framebuffer dimensions. Compare `DuneWindowDisplays` before window creation with `DuneWindowDisplays --watch` during rotation, hotplug and scale changes.
+3. Test [pointer modes](../Modules/Window.md) with and without the optional bindings. Check refused activation, release before activation, Escape, compositor unlock, seat removal and switching windows. Verify that a single movement produces one motion stream. Try a compositor without the globals.
+4. Exercise runtime decoration changes, size constraints, fullscreen and restore in floating and tiled configurations. Move between outputs of different integer scales and inspect both logical and framebuffer dimensions. Compare `Monitors()` before window creation with snapshots taken after `EventMonitorsChanged` during rotation, hotplug and scale changes.
 5. Present repeatedly while resizing. Check release callbacks, premultiplication, custom cursor hotspots and recovery after stale images. Use a sanitizer build to inspect destruction with buffers still in flight.
 6. Run [clipboard and drop checks](../Development/Verification.md#clipboard-file-drops-and-contacts) with two windows, selection replacement, focus loss and a receiver that closes its pipe. Verify that no event targets a destroyed window.
-7. With Renderer and text support available, run [CustomFrame](../../Examples/Renderer/CustomFrame.cpp). Try each cursor shape, the title strip, all eight resize zones and the close button. Check a theme with missing shapes and a build without generated xdg-shell bindings. In [Editor](../../Examples/Renderer/Editor.cpp), check the candidate anchor after wrapping, scrolling and scale changes. Repeat with text-input-v3 unavailable.
+7. Use [custom hit testing](../Modules/Window.md#custom-window-hit-testing). Try each cursor shape, the title strip, all eight resize zones and the close button. Check a theme with missing shapes and a build without generated xdg-shell bindings. In [Editor](../../Examples/Renderer/Editor.cpp), check the candidate anchor after wrapping, scrolling and scale changes. Repeat with text-input-v3 unavailable.

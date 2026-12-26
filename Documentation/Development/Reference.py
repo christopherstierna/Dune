@@ -14,57 +14,40 @@ import subprocess
 reference = Path("Documentation/Reference")
 include = Path("Include/Dune")
 modules = {
-    "Core": ("Animation/Keyframes", "Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display."),
-    "Window": ("Window/BasicWindow", "Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`."),
-    "GUI": ("GUI/Replay", "Use one context per window. Submit each visible control once per frame on the main thread. Bounds use logical client units. Layout and event replay work without Renderer or a display."),
-    "Math": ("Math/Projection", "These templates use Core values. Angles are radians, vectors are columns and matrices use row-major storage. Check optional results before using degenerate geometry."),
-    "Renderer": ("Renderer/Window", "Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels."),
-    "Audio": ("Audio/OfflineMix", "Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback."),
-    "DataFormats": ("DataFormats/Settings", "Input is borrowed for the call. Returned documents, rows and strings own their contents. An omitted codec returns `ErrorCode::Unsupported`. File operations use Core and need no window."),
-}
-examples = {
-    "GUI/GUI": "GUI/Settings", "GUI/Nodes": "GUI/Showcase", "GUI/Workspace": "GUI/Showcase",
-    "GUI/Accessibility": "GUI/Showcase", "GUI/Style": "GUI/Showcase", "GUI/Layout": "GUI/Settings",
-    "Core/File": "Core/Settings", "Core/System": "Window/SystemInfo", "Core/Error": "Core/Settings",
-    "Core/Time": "Core/Simulation", "Core/Color": "Renderer/Window", "Core/Transform": "Renderer/Window",
-    "Core/TextBuffer": "Core/Editing", "Window/TextInput": "Renderer/Editor",
-    "Core/Flags": "Input/Shortcuts", "Core/Vector": "Math/Projection", "Core/Geometry": "Renderer/TextureSampling",
-    "Window/Window": "Window/MultipleWindows", "Window/Dialog": "Window/Dialogs",
-    "Window/Gamepad": "Input/Gamepad", "Window/Keyboard": "Input/Shortcuts",
-    "Window/Commands": "Window/Commands", "Window/Clipboard": "Window/Clipboard",
-    "Window/Services": "Window/Services", "Window/Tray": "Window/Tray",
-    "Window/Native": "Interoperability/Graphics/OpenGL",
-    "Renderer/Camera": "Renderer/Camera", "Renderer/Devices": "Renderer/CameraDevices", "Renderer/Image": "Renderer/Photo",
-    "Audio/Input": "Audio/Recorder", "Audio/Writer": "Audio/Export",
-    "Renderer/Text": "Renderer/Font", "Audio/Output": "Audio/StreamPlayback",
-    "Audio/Import": "Audio/StreamPlayback", "Audio/Channels": "Audio/StreamPlayback",
+    "Core": "Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.",
+    "Window": "Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.",
+    "GUI": "Use one context per window. Submit each visible control once per frame on the main thread. Bounds use logical client units. Layout and event replay work without Renderer or a display.",
+    "Math": "These templates use Core values. Angles are radians, vectors are columns and matrices use row-major storage. Check optional results before using degenerate geometry.",
+    "Renderer": "Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels.",
+    "Audio": "Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback.",
+    "DataFormats": "Input is borrowed for the call. Returned documents, rows and strings own their contents. An omitted codec returns `ErrorCode::Unsupported`. File operations use Core and need no window.",
 }
 extra = {
     "GUIContext": "See the [frame loop](../../Modules/GUI.md#frame-loop), [controls](../../Modules/GUI.md#controls-and-layout), [buttons](../../Modules/GUI.md#buttons) and [input routing](../../Modules/GUI.md#input-and-accessibility).",
     "GUIWorkspace": "See [saving a workspace](../../Modules/GUI.md#docking-and-persistence) and [workspace tests](../../../Tests/GUIWorkspace.cpp).",
     "GUIGraphEdit": "See the [node canvas](../../Modules/GUI.md#node-editor) and [application model](../../../Examples/GUI/Showcase/Graph.hpp).",
-    "CaptureStamp": "See [matching camera frames to audio blocks](../../Modules/Devices.md#match-a-video-frame-to-audio) and [the synchronization demo](../../../Examples/Media/Sync.cpp).",
+    "CaptureStamp": "See [matching camera frames to audio blocks](../../Modules/Devices.md#match-a-video-frame-to-audio) and [the synchronization test](../../../Tests/MediaSync.cpp).",
     "Camera": "See [mode selection](../../Modules/Camera.md#choose-a-mode), [controls](../../Modules/Camera.md#camera-controls) and [live filters](../../../Examples/Renderer/Webcam.cpp).",
-    "CameraDeviceMonitor": "See [device discovery](../../Modules/Devices.md) and [the camera inspector](../../../Examples/Renderer/CameraDevices.cpp).",
-    "AudioDeviceMonitor": "See [device discovery](../../Modules/Audio.md#device-discovery-and-hotplug) and [the audio inspector](../../../Examples/Audio/Devices.cpp).",
+    "CameraDeviceMonitor": "See [device discovery](../../Modules/Devices.md) and [monitor tests](../../../Tests/CameraDevices.cpp).",
+    "AudioDeviceMonitor": "See [device discovery](../../Modules/Audio.md#device-discovery-and-hotplug) and [input tests](../../../Tests/AudioInput.cpp).",
     "AudioInput": "See [microphone permissions](../../Modules/Audio.md#audio-input), [timestamps](../../Modules/Audio.md#capture-timing) and [the recorder](../../../Examples/Audio/Recorder.cpp).",
     "AudioWriter": "See [stream a WAVE file](../../Modules/AudioWriter.md#stream-a-wave-file) and [the recorder](../../../Examples/Audio/Recorder.cpp).",
     "Image": "Try the [headless edit](../../Modules/Renderer.md#cpu-image-processing) or [webcam filters](../../../Examples/Renderer/Webcam.hpp).",
-    "FixedStepAccumulator": "See [fixed-step simulation](../../Modules/Core.md#fixed-step-simulation) and [the replay at two frame rates](../../../Examples/Core/Simulation.cpp).",
-    "FrameTimer": "See [the paced window animation](../../../Examples/Window/Animation.cpp) for timed event waits.",
-    "Cursor": "Cycle the styles in [PointerModes](../../../Examples/Input/PointerModes.cpp) or map [hit regions](../../Modules/Window.md#custom-window-hit-testing) to shapes.",
-    "HitTest": "The [custom frame](../../../Examples/Renderer/CustomFrame.cpp) keeps the close button in the client area and handles all eight resize zones.",
+    "FixedStepAccumulator": "See [fixed-step simulation](../../Modules/Core.md#fixed-step-simulation) and [timing tests](../../../Tests/Timing.cpp).",
+    "FrameTimer": "See [The Crossing](../../../Examples/Renderer/Showcase.cpp) for frame pacing.",
+    "Cursor": "Map [hit regions](../../Modules/Window.md#custom-window-hit-testing) to shapes.",
+    "HitTest": "A [custom frame](../../Modules/Window.md#custom-window-hit-testing) keeps the close button in the client area and handles all eight resize zones.",
     "TextInput": "See [editing text](../../Modules/Window.md#editing-text) and [the multiline editor](../../../Examples/Renderer/Editor.cpp) for event routing and IME positioning.",
     "TextLayout": "See [editing geometry](../../Modules/Renderer.md#editing-geometry) and [the editor](../../../Examples/Renderer/Editor.cpp) for UTF-8 selection and visual movement.",
     "TextCaret": "Use [editing geometry](../../Modules/Renderer.md#editing-geometry) to distinguish the two visual positions at a line wrap or directional boundary.",
-    "Window": "Create a single owner on the main thread. A move keeps the ID and native peer stable. Release any attached renderer before moving or destroying its window. See [the two-window example](../../../Examples/Window/MultipleWindows.cpp) and [platform capabilities](../../Backends/Window.md).",
-    "WaitEvent": "Use this for an idle app like [BasicWindow](../../../Examples/Window/BasicWindow.cpp). The main thread sleeps until it can deliver a queued event. A close request leaves the owner alive. Route by `event.Window()` and leave the loop to destroy the owner. Native connection errors throw `std::runtime_error`. For worker signals and deadlines use [WaitEventUntil](#waiteventuntil).",
+    "Window": "Create a single owner on the main thread. A move keeps the ID and native peer stable. Release any attached renderer before moving or destroying its window. See [window tests](../../../Tests/Windows.cpp) and [platform capabilities](../../Backends/Window.md).",
+    "WaitEvent": "Use this for an idle app like [Editor](../../../Examples/Renderer/Editor.cpp). The main thread sleeps until it can deliver a queued event. A close request leaves the owner alive. Route by `event.Window()` and leave the loop to destroy the owner. Native connection errors throw `std::runtime_error`. For worker signals and deadlines use [WaitEventUntil](#waiteventuntil).",
     "PollEvent": "Use this on the main thread to drain input before drawing each frame, as in [The Crossing](../../../Examples/Renderer/Showcase.cpp). An empty event ends the drain, so the render loop can continue. For an idle application use [WaitEvent](#waitevent) to avoid spinning.",
-    "WaitEventUntil": "See [scheduled animation](../../../Examples/Window/Animation.cpp). Recheck the clock while processing input, since a busy queue can delay the timeout.",
-    "EventKey": "See [Shortcuts](../../../Examples/Input/Shortcuts.cpp) for physical and logical bindings. Consume committed [text input](../../../Examples/Input/TextInput.cpp) separately.",
+    "WaitEventUntil": "See [timed waits](../../Modules/EventLoop.md#wait-for-input-or-a-deadline). Recheck the clock while processing input, since a busy queue can delay the timeout.",
+    "EventKey": "See [portable shortcuts](../../Modules/EventLoop.md#bind-an-action) for physical and logical bindings. Consume committed [text input](../../Modules/Window.md#editing-text) separately.",
     "DialogSelection": "See [native dialogs](../../Modules/Window.md#native-dialogs) for owner, cancellation and error handling and [backend support](../../Backends/Window.md#native-dialogs) for required services.",
-    "SaveDiscardCancelDialog": "See [closing an edited document](../../Modules/Window.md#closing-an-edited-document) and the [tested close handler](../../../Examples/Window/Document.hpp).",
-    "FileDialogOptions": "See the [file browser](../../../Examples/Window/FileBrowser.cpp). A selection grants no guarantee about later access. Check the subsequent read or write independently.",
+    "SaveDiscardCancelDialog": "See [closing an edited document](../../Modules/Window.md#closing-an-edited-document) and the [tested close handler](../../../Examples/Renderer/Document.hpp).",
+    "FileDialogOptions": "See the [file dialog guide](../../Modules/Window.md#choose-files-and-directories). A selection grants no guarantee about later access. Check the subsequent read or write independently.",
     "Renderer": "See [frame ownership and invalidation](../../Modules/Renderer.md#frame-and-resource-contracts), [diagnostics](../../Modules/Renderer.md#diagnose-initialization), [GUI drawing](../../Modules/GUI.md#drawing-an-overlay) and the [backend matrix](../../Backends/Renderer.md).",
     "TableReader": "Use the same reader for successive chunks. Call `Finish` once after the last byte. The [table tests](../../../Tests/DataFormats.cpp) demonstrate splits inside fields.",
 }
@@ -191,14 +174,13 @@ def pages(build):
         path = f"{module}/{key}"
         header = f"{key}.hpp" if module == key else path + ".hpp"
         link = "CMake/Version.hpp.in" if key == "Version" else "Include/Dune/" + header
-        sample, rules = modules[module]
-        sample = examples.get(path, sample)
+        rules = modules[module]
         guide = "Values" if module == "Core" and key in ("Color", "Geometry", "Vector", "Interpolation", "Animation", "Transform") else module
         guide = {"Window/Clipboard": "Clipboard", "Window/Services": "Services", "Window/Tray": "Tray",
                  "Window/Commands": "Commands", "Core/TextBuffer": "TextBuffer", "Renderer/Devices": "Devices",
                  "Renderer/Camera": "Camera", "Audio/Writer": "AudioWriter"}.get(path, guide)
         lines = [f"# {key} · Dune {module}", "", f"[API index](../README.md) · [{guide} guide](../../Modules/{guide}.md) · "
-                 f"[{sample} example](../../../Examples/{sample}.cpp)", "",
+                 "[Applications](../../../Examples/README.md)", "",
                  f"Link `Dune::{module}` and include [`<Dune/{header}>`](../../../{link}). {rules}", ""]
         by_module[module].append(f"[{key}]({path}.md)")
         for name, overloads in entries.items():

@@ -1,6 +1,6 @@
 # Geometry · Dune Core
 
-[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Renderer/TextureSampling example](../../../Examples/Renderer/TextureSampling.cpp)
+[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Geometry.hpp>`](../../../Include/Dune/Core/Geometry.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

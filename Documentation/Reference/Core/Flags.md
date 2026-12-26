@@ -1,6 +1,6 @@
 # Flags · Dune Core
 
-[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Input/Shortcuts example](../../../Examples/Input/Shortcuts.cpp)
+[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Flags.hpp>`](../../../Include/Dune/Core/Flags.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

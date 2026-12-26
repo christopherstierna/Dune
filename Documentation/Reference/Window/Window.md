@@ -1,6 +1,6 @@
 # Window · Dune Window
 
-[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Window/MultipleWindows example](../../../Examples/Window/MultipleWindows.cpp)
+[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window.hpp>`](../../../Include/Dune/Window.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 
@@ -149,7 +149,7 @@ Window manager actions. Requests may be asynchronous.
 
 ## Cursor
 
-Cycle the styles in [PointerModes](../../../Examples/Input/PointerModes.cpp) or map [hit regions](../../Modules/Window.md#custom-window-hit-testing) to shapes.
+Map [hit regions](../../Modules/Window.md#custom-window-hit-testing) to shapes.
 
 ```cpp
 enum class Cursor
@@ -177,7 +177,7 @@ Cursor shapes over the content area. Theme availability varies by desktop.
 
 ## HitTest
 
-The [custom frame](../../../Examples/Renderer/CustomFrame.cpp) keeps the close button in the client area and handles all eight resize zones.
+A [custom frame](../../Modules/Window.md#custom-window-hit-testing) keeps the close button in the client area and handles all eight resize zones.
 
 ```cpp
 enum class HitTest
@@ -200,7 +200,7 @@ Result of classifying a client point for the window manager.
 
 ## Window
 
-Create a single owner on the main thread. A move keeps the ID and native peer stable. Release any attached renderer before moving or destroying its window. See [the two-window example](../../../Examples/Window/MultipleWindows.cpp) and [platform capabilities](../../Backends/Window.md).
+Create a single owner on the main thread. A move keeps the ID and native peer stable. Release any attached renderer before moving or destroying its window. See [window tests](../../../Tests/Windows.cpp) and [platform capabilities](../../Backends/Window.md).
 
 ```cpp
 class Window

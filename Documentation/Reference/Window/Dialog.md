@@ -1,6 +1,6 @@
 # Dialog · Dune Window
 
-[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Window/Dialogs example](../../../Examples/Window/Dialogs.cpp)
+[API index](../README.md) · [Window guide](../../Modules/Window.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Dialog.hpp>`](../../../Include/Dune/Window/Dialog.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 
@@ -19,7 +19,7 @@ Named group of file extensions. Filters guide selection and do not validate file
 
 ## FileDialogOptions
 
-See the [file browser](../../../Examples/Window/FileBrowser.cpp). A selection grants no guarantee about later access. Check the subsequent read or write independently.
+See the [file dialog guide](../../Modules/Window.md#choose-files-and-directories). A selection grants no guarantee about later access. Check the subsequent read or write independently.
 
 ```cpp
 struct FileDialogOptions
@@ -144,7 +144,7 @@ An explicit choice about unsaved edits. Cancellation has no value.
 
 ## SaveDiscardCancelDialog
 
-See [closing an edited document](../../Modules/Window.md#closing-an-edited-document) and the [tested close handler](../../../Examples/Window/Document.hpp).
+See [closing an edited document](../../Modules/Window.md#closing-an-edited-document) and the [tested close handler](../../../Examples/Renderer/Document.hpp).
 
 ```cpp
 DialogSelection<SaveDecision> SaveDiscardCancelDialog(const Window &owner, const MessageOptions &options)

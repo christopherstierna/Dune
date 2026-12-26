@@ -1,6 +1,6 @@
 # Tray · Dune Window
 
-[API index](../README.md) · [Tray guide](../../Modules/Tray.md) · [Window/Tray example](../../../Examples/Window/Tray.cpp)
+[API index](../README.md) · [Tray guide](../../Modules/Tray.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Tray.hpp>`](../../../Include/Dune/Window/Tray.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

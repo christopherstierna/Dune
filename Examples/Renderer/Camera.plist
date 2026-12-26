@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>org.dune.examples.@camera_id@</string>
+  <string>org.dune.examples.webcam</string>
   <key>CFBundleName</key>
-  <string>@camera_name@</string>
+  <string>DuneRendererWebcam</string>
   <key>NSCameraUseContinuityCameraDeviceType</key>
   <true/>
   <key>NSCameraUsageDescription</key>
-  <string>@camera_usage@</string>
+  <string>Preview a camera or save a snapshot on request.</string>
 </dict>
 </plist>

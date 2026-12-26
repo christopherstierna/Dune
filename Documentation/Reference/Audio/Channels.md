@@ -1,6 +1,6 @@
 # Channels · Dune Audio
 
-[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Audio/StreamPlayback example](../../../Examples/Audio/StreamPlayback.cpp)
+[API index](../README.md) · [Audio guide](../../Modules/Audio.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Audio` and include [`<Dune/Audio/Channels.hpp>`](../../../Include/Dune/Audio/Channels.hpp). Render offline or feed a device. Coordinate changes between blocks on the mixer thread. Keep allocation, decoding and blocking operations outside the device callback.
 

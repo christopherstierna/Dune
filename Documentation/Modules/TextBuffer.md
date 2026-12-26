@@ -6,15 +6,7 @@ Link `Dune::Core` and include [`<Dune/Core/TextBuffer.hpp>`](../../Include/Dune/
 
 For a ready-made field, submit the same buffer to [GUIContext::TextField](GUI.md#editing-text) on each frame. It handles composition, selection, clipboard shortcuts and undo. The buffer remains usable after the field disappears.
 
-Run the [headless example](../../Examples/Core/Editing.cpp) from a checkout.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneCoreEditing
-Build/Presets/core/Examples/DuneCoreEditing
-```
-
-It replaces a selection on the second line, restores the selection with undo, redoes the edit and selects the entire 👩🏽‍💻 emoji in one step. If the terminal lacks an emoji font, the UTF-8 bytes are still preserved.
+Try replacing a selection and undoing the edit in [Editor](../../Examples/README.md#editor). For a display-independent version, use the buffer directly.
 
 ```cpp
 #include <iostream>

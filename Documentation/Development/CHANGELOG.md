@@ -1,8 +1,13 @@
 # Changelog
 
+## Unreleased
+
+* [Five visual applications](../../Examples/README.md) replace the individual demonstration targets. Build `DuneExamples` with the `all` preset for the complete set. Renderer alone builds The Crossing, Editor and Webcam. GUI adds Studio. GUI and Audio together add Recorder. Library APIs and module dependencies are unchanged.
+* Use `DuneRendererWebcam` for the former `DuneRendererCamera` options. Editor now handles Save As and close decisions. `DuneAudioRecorder` replaces its command-line recording mode with explicit Record and Save controls. Use the [module guides](../../README.md#choose-a-module) for focused snippets and [live tests](Verification.md#native-graphics) for native graphics.
+
 ## 1.6.0 · 2026-12-26
 
-[All 14 GUI items](Roadmap.md#16-immediate-mode-gui) are implemented. Start with the [frame loop](../Modules/GUI.md#frame-loop), [settings example](../../Examples/GUI/Settings.cpp) or [Dune Studio](../../Examples/README.md#immediate-mode-gui).
+[All 14 GUI items](Roadmap.md#16-immediate-mode-gui) are implemented. Start with the [frame loop](../Modules/GUI.md#frame-loop) or [Dune Studio](../../Examples/README.md#immediate-mode-gui).
 
 * Submit immediate-mode controls in logical units. Use scoped IDs, responsive layouts, themes, elapsed transitions, command menus, virtualized lists and tables, focus and capture. Read consumed events and [accessibility data](../Backends/Window.md#gui-accessibility) after submission.
 * Choose from six [button styles](../Modules/GUI.md#buttons) and three button sizes. Add labeled or icon-only actions, toggles, split buttons, segmented selectors and joined action groups. Top-level menu labels are centered. Popup commands remain left-aligned.
@@ -23,7 +28,7 @@ Replace `Dune::GUIRenderer` with `Dune::GUI` and `Dune::Renderer`. Include `<Dun
 
 ## 1.5.0 · 2026-12-26
 
-All eight [desktop integration items](Roadmap.md#15-desktop-application-integration) live in `Dune::Window`. Run the [examples](../../Examples/README.md#desktop-integration) with optional modules disabled.
+All eight [desktop integration items](Roadmap.md#15-desktop-application-integration) live in `Dune::Window`.
 
 * Register [document and application commands](../Modules/Commands.md). Share shortcuts, labels, enabled state and check marks across native bars and context menus. Launch an absolute HTTP or HTTPS link through the desktop.
 * Read [system colors and accessibility preferences](../Modules/Services.md), follow changes and explicitly request notification permission where available. Restore a hidden window from a [tray or status icon](../Modules/Tray.md).
@@ -35,7 +40,7 @@ Rebuild clients and libraries together. Update exhaustive event visitors for `Ev
 
 ## 1.4.0 · 2026-12-26
 
-[Roadmap item 1.4.2](Roadmap.md#14-native-dialogs) adds [12 native dialogs](../Modules/Window.md#native-dialogs) to `Dune::Window`. Run the [unsaved note example](../../Examples/README.md#native-dialogs) with every optional module off.
+[Roadmap item 1.4.2](Roadmap.md#14-native-dialogs) adds [12 native dialogs](../Modules/Window.md#native-dialogs) to `Dune::Window`. Try saving a note in [Editor](../../Examples/README.md#editor).
 
 * Show information, warnings and errors. Ask Yes/No or Save/Discard/Cancel and bind custom buttons to application IDs. Dismissal never confirms Yes or discards edits.
 * Pick an sRGB color, edit a Unicode line or request masked input. Cancellation stays distinct from an accepted empty string.
@@ -116,7 +121,7 @@ Dune is a C++23 application framework. This version establishes the public sourc
 * Rebuild applications with the new headers and binaries. The shared library major version and the layouts of `Sound` and `TextStyle` changed. Use `find_package(Dune 1 CONFIG REQUIRED COMPONENTS Window)` and list every component you use. This loads only those targets and their prerequisites. Omit `COMPONENTS` to import everything installed. A Window client of a full static package no longer needs unrelated codec SDKs.
 * Choose `DUNE_RENDERER`, `DUNE_AUDIO` and `DUNE_MATH`. All default to off. Linux chooses X11 when available, otherwise Wayland. An advanced Linux override remains available.
 * Use `DUNE_TEST_LIVE` in a test build for the former window, audio device, Metal, Direct2D and OpenGL integration switches. Keep this off on headless hosts. Build `DuneBenchmark` or `DuneDocs` explicitly in a standalone checkout instead of setting `DUNE_BUILD_BENCHMARKS` or `DUNE_BUILD_DOCS`. See [development controls](Verification.md#development-controls).
-* [Examples](../../Examples/README.md) now group related techniques. Use Displays for fullscreen, MultipleWindows for touch and pen events, Projection for picking, and Font for text and private font files. Replace scripts targeting retired demos with the current example targets or module tests.
+* Grouped related techniques in the former Displays, MultipleWindows, Projection and Font examples. See the [current applications](../../Examples/README.md) for available targets.
 
 ### Earlier development history
 

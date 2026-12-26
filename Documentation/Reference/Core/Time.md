@@ -1,6 +1,6 @@
 # Time · Dune Core
 
-[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Core/Simulation example](../../../Examples/Core/Simulation.cpp)
+[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Time.hpp>`](../../../Include/Dune/Core/Time.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 
@@ -22,7 +22,7 @@ Fractional seconds. Accepts integral chrono durations without truncation.
 
 ## CaptureStamp
 
-See [matching camera frames to audio blocks](../../Modules/Devices.md#match-a-video-frame-to-audio) and [the synchronization demo](../../../Examples/Media/Sync.cpp).
+See [matching camera frames to audio blocks](../../Modules/Devices.md#match-a-video-frame-to-audio) and [the synchronization test](../../../Tests/MediaSync.cpp).
 
 ```cpp
 struct CaptureStamp
@@ -52,7 +52,7 @@ Accumulates elapsed time from construction or the last restart.
 
 ## FrameTimer
 
-See [the paced window animation](../../../Examples/Window/Animation.cpp) for timed event waits.
+See [The Crossing](../../../Examples/Renderer/Showcase.cpp) for frame pacing.
 
 ```cpp
 class FrameTimer
@@ -84,7 +84,7 @@ One frame of work from FixedStepAccumulator. The application executes the steps.
 
 ## FixedStepAccumulator
 
-See [fixed-step simulation](../../Modules/Core.md#fixed-step-simulation) and [the replay at two frame rates](../../../Examples/Core/Simulation.cpp).
+See [fixed-step simulation](../../Modules/Core.md#fixed-step-simulation) and [timing tests](../../../Tests/Timing.cpp).
 
 ```cpp
 class FixedStepAccumulator

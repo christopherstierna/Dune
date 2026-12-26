@@ -60,15 +60,7 @@ Call `FrameStatistics::Add` with each **unscaled** frame interval, including tim
 * `AverageFramesPerSecond()` divides frame count by total seconds, returning zero if no time elapsed. A 10 ms frame followed by a 30 ms frame gives 50 fps.
 * `Percentile(95)` gives the nearest-rank 95th percentile of the retained durations. Zero selects the minimum, 100 the maximum. Empty history returns `std::nullopt`. Query percentiles when reporting statistics since each query makes a temporary copy. `Clear()` starts a fresh window.
 
-Run [Simulation](../../Examples/Core/Simulation.cpp) without a display or sleeping.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneCoreSimulation
-Build/Presets/core/Examples/DuneCoreSimulation
-```
-
-The example replays one second at 125 and 50 fps. Both runs reach position 100 with four pulses. If two replays diverge, compare the sums of elapsed intervals and inspect `dropped` before assuming they covered the same amount of simulation time. See the [synthetic timing tests](../../Tests/Timing.cpp) for boundary and stall cases.
+If two replays diverge, compare the sums of elapsed intervals and inspect `dropped` before assuming they covered the same amount of simulation time. See the [synthetic timing tests](../../Tests/Timing.cpp) for boundary and stall cases.
 
 ## Diagnostics and failure
 
@@ -89,14 +81,6 @@ The [logger](../../Source/Core/Log.cpp) owns its callback. Each call checks the 
 ## Find a settings directory
 
 [System.hpp](../../Include/Dune/Core/System.hpp) provides `ApplicationDirectory(folder, identifier)` and `SystemPath(location)`. Both return an owned `std::filesystem::path` or `Error`. Lookup leaves the filesystem untouched. The application decides when to create a missing directory.
-
-Build the [settings example](../../Examples/Core/Settings.cpp) with Core alone. Running it prints the absolute file path. Passing `--save` creates the directory, replaces the example's `Settings.txt` and prints `theme=light` from the saved file.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneCoreSettings
-Build/Presets/core/Examples/DuneCoreSettings
-```
 
 Choose one stable UTF-8 path component for the identifier, such as `org.example.Editor`. Dune rejects empty names, names longer than 255 bytes, ASCII controls, NUL, path separators, Windows reserved punctuation and device names, and a final space or dot. This excludes `.` and `..`. The table shows paths relative to each user's conventional storage directories, with `id` standing for that identifier.
 
@@ -159,4 +143,4 @@ See [Files](../../Tests/Files.cpp) for binary round trips, exact limits and fail
 
 `GetSystemInfo()` returns an owned snapshot with `osName`, `osVersion`, `architecture` and `logicalProcessors`. Linux supplies the kernel release. Windows reports the OS build and macOS reports its product version. Missing strings are empty and zero means the hardware concurrency hint is unavailable. This call runs without a display on any thread.
 
-The [system information viewer](../../Examples/Window/SystemInfo.cpp) links Window and optionally Renderer. It prints host details and the window backend. When Renderer is enabled it adds an [offscreen probe](Renderer.md#diagnose-initialization). Run with `--window` on a desktop to inspect live capabilities and, with Renderer, submit one frame.
+Combine a system snapshot with an [offscreen renderer probe](Renderer.md#diagnose-initialization) to diagnose backend selection before opening a window.

@@ -2,7 +2,7 @@
 
 [First frame](#draw-your-first-frame) · [Recipes](#recipes) · [API by name](Reference/README.md) · [Examples](../Examples/README.md) · [Platform support](Development/Roadmap.md#native-evidence)
 
-Use the [build guide](Guides/Build.md) to check SDKs and choose which modules to include. For a window with no drawing dependencies, start with the [first window](../README.md#run-your-first-window). For a blank project with a visible result, follow the steps below.
+Use the [build guide](Guides/Build.md) to check SDKs and choose which modules to include. For a window with no drawing dependencies, start with the [first window](../README.md#maincpp). For a blank project with a visible result, follow the steps below.
 
 ## Draw your first frame
 
@@ -89,50 +89,18 @@ On Windows run `Build\FirstFrame.exe`. Use `--once` to present the first frame a
 
 ## Recipes
 
-Build [two document windows with shared commands](Modules/Commands.md), [watch appearance and send notifications](Modules/Services.md), [restore a window from the tray](Modules/Tray.md) or [paste an image](Modules/Clipboard.md). The [desktop examples](../Examples/README.md#desktop-integration) use only Core and Window.
+The [five applications](../Examples/README.md) combine the modules in working windows. For a smaller piece of code, start with the guides below.
 
-Run these from the **Dune checkout**. Each row links to a complete program. Choose its preset and executable in the three commands below. The `all` preset also builds every recipe when all [prerequisites](Guides/Build.md#prerequisites) are available.
-
-```sh
-cmake --preset formats
-cmake --build --preset formats --target DuneDataFormatsSettings
-Build/Presets/formats/Examples/DuneDataFormatsSettings
-```
-
-| Task and guide | Header and target | Preset and runnable program | Expected result and troubleshooting |
-| --- | --- | --- | --- |
-| [Replace a selection](Modules/TextBuffer.md) | `<Dune/Core/TextBuffer.hpp>` · `Dune::Core` | `core` · [DuneCoreEditing](../Examples/Core/Editing.cpp) | Undo restores the selection. Moving left selects one complete emoji. Use UTF-8 byte offsets. |
-| [Replay a form without a window](Modules/GUI.md#frame-loop) | `<Dune/GUI.hpp>` · `Dune::GUI` | `gui` · [DuneGUIReplay](../Examples/GUI/Replay.cpp) | A click toggles the grid once and consumes both pointer transitions. |
-| [Draw a settings panel](Modules/GUI.md#drawing-an-overlay) | `<Dune/GUI.hpp>` and `<Dune/Renderer.hpp>` · `Dune::GUI` and `Dune::Renderer` | `gui-renderer` · [DuneGUISettings](../Examples/GUI/Settings.cpp) | Tab to Zoom, adjust it with the arrow keys and activate Reset zoom. |
-| [Build a dockable editor](Modules/GUI.md#docking-and-persistence) | `<Dune/GUI.hpp>` and `<Dune/Renderer.hpp>` · `Dune::GUI` and `Dune::Renderer` | `gui-renderer` · [DuneGUIShowcase](../Examples/GUI/Showcase.cpp) | Drag a material onto the graph, edit it and restore a saved panel layout. |
-| [Simulate fixed steps](Modules/Core.md#fixed-step-simulation) | `<Dune/Core/Time.hpp>` · `Dune::Core` | `core` · [DuneCoreSimulation](../Examples/Core/Simulation.cpp) | Both runs reach position 100 with four pulses. Check the clamp and step budget when replaying stalls. |
-| [Change cursor styles](Modules/Window.md#icons-and-cursors) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneInputPointerModes](../Examples/Input/PointerModes.cpp) | Press S for each style and C for confinement. Availability depends on the desktop and theme. |
-| [Design a custom frame](Modules/Window.md#custom-window-hit-testing) | `<Dune/Window.hpp>` and `<Dune/Renderer.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererCustomFrame](../Examples/Renderer/CustomFrame.cpp) | Drag the bar or resize from any corner. Without hit testing the example requests native decorations. |
-| [Edit text across lines](Modules/Window.md#editing-text) | `<Dune/Window.hpp>` and `<Dune/Renderer.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererEditor](../Examples/Renderer/Editor.cpp) | Drag a selection, replace it and undo. Editor and CustomFrame require a [text engine](Backends/Renderer.md). |
-| [Locate settings](Modules/Core.md#find-a-settings-directory) | `<Dune/Core.hpp>` · `Dune::Core` | `core` · [DuneCoreSettings](../Examples/Core/Settings.cpp) | Prints a path without creating it. Use `--save` only to create an example file. Check directory access on failure. |
-| [Sample a timeline](Modules/Values.md) | `<Dune/Core/Animation.hpp>` · `Dune::Core` | `core` · [DuneAnimationKeyframes](../Examples/Animation/Keyframes.cpp) | Nine positions, returning to the start. Use strictly increasing key times. |
-| [Bind a shortcut](Modules/EventLoop.md#bind-an-action) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneInputShortcuts](../Examples/Input/Shortcuts.cpp) | Press F2 then a key to bind its position. Unknown means the mapping is unavailable. Use committed text for typing. |
-| [Close an edited document](Modules/Window.md#closing-an-edited-document) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneWindowDialogs](../Examples/Window/Dialogs.cpp) | Press Escape and cancel Save As. Press T to keep editing. Linux prompts need [GTK](Guides/Build.md#automatic-backend-selection). |
-| [Pick a file](Modules/Window.md#choose-files-and-directories) | `<Dune/Window.hpp>` · `Dune::Window` | `core` · [DuneWindowFileBrowser](../Examples/Window/FileBrowser.cpp) | Press O and select or cancel. Linux needs a session portal and a build with GIO. |
-| [Edit settings and convert CSV](Modules/DataFormats.md) | `<Dune/DataFormats.hpp>` · `Dune::DataFormats` | `formats` · [DuneDataFormatsSettings](../Examples/DataFormats/Settings.cpp) | Prints `Primary+S` and preserves `00123`. Check codec availability if output is missing. |
-| [Pick a 3D box](Modules/Math.md) | `<Dune/Math.hpp>` · `Dune::Math` | `math` · [DuneMathProjection](../Examples/Math/Projection.cpp) | Prints the point where the ray enters the box. Keep depth conventions consistent when unprojecting. |
-| [Draw a light](Modules/Renderer.md) | `<Dune/Renderer.hpp>` and `<Dune/Window.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererWindow](../Examples/Renderer/Window.cpp) | Move the pointer to move the light. Use `--list-backends` for an offscreen probe if the window fails. |
-| [Mix an impulse](Modules/Audio.md) | `<Dune/Audio.hpp>` · `Dune::Audio` | `audio` · [DuneAudioOfflineMix](../Examples/Audio/OfflineMix.cpp) | Compares printed peaks for two rooms. This runs silently. Missing miniaudio on Windows or Linux is a build dependency. |
+| Task | Guides |
+| --- | --- |
+| Run a desktop application | [Event waits and shortcuts](Modules/EventLoop.md), [commands](Modules/Commands.md), [appearance and notifications](Modules/Services.md), [tray icons](Modules/Tray.md), [clipboard](Modules/Clipboard.md) |
+| Write a document editor | [Selections and undo](Modules/TextBuffer.md), [editing geometry](Modules/Renderer.md#editing-geometry), [file dialogs](Modules/Window.md#choose-files-and-directories), [save on close](Modules/Window.md#closing-an-edited-document) |
+| Build an interface | [Replay a click](Modules/GUI.md#frame-loop), [draw controls](Modules/GUI.md#drawing-an-overlay), [dock panels](Modules/GUI.md#docking-and-persistence) |
+| Animate a scene | [Timing](Modules/Core.md#fixed-step-simulation), [keyframes](Modules/Values.md), [projection](Modules/Math.md), [layered drawing](Modules/Renderer.md#the-crossing) |
+| Store preferences | [Application folders](Modules/Core.md#find-a-settings-directory), [atomic writes](Modules/Core.md#read-and-replace-files), [documents and tables](Modules/DataFormats.md) |
 
 ### Multimedia recipes
 
-Append the options in the last column to the executable. Use disposable output paths because saving replaces files. Before live capture, check [microphone permissions](Modules/Audio.md#audio-input) and [camera setup](Modules/Camera.md#platform-setup-and-limits).
+Try [image processing](Modules/Renderer.md#cpu-image-processing), [camera modes and controls](Modules/Camera.md#choose-a-mode), [device changes and synchronization](Modules/Devices.md), [mixing and streaming](Modules/Audio.md) or [recording and export](Modules/AudioWriter.md).
 
-| Task and guide | Header and target | Preset and runnable program | Expected result and troubleshooting |
-| --- | --- | --- | --- |
-| [Process a photo](Modules/Renderer.md#cpu-image-processing) | `<Dune/Renderer/Image.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererPhoto](../Examples/Renderer/Photo.cpp) | A generated chart produces a 160 × 160 thumbnail and histogram counts without a window. Pass `input-image Build/Thumb.qoi` for file output. |
-| [Export a mix](Modules/AudioWriter.md) | `<Dune/Audio/Writer.hpp>` · `Dune::Audio` | `audio` · [DuneAudioExport](../Examples/Audio/Export.cpp) | Pass `Build/Echo.wav` to save and reopen 48,000 frames at 48 kHz offline. Check [codec support](Modules/AudioWriter.md#other-encoders) for other formats. |
-| [Inspect audio devices](Modules/Audio.md#device-discovery-and-hotplug) | `<Dune/Audio/Output.hpp>` · `Dune::Audio` | `audio` · [DuneAudioDevices](../Examples/Audio/Devices.cpp) | Lists device IDs, defaults and reported formats without recording. Use `--watch` to follow changes. |
-| [Inspect cameras](Modules/Devices.md#watch-a-device-list) | `<Dune/Renderer/Devices.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererCameraDevices](../Examples/Renderer/CameraDevices.cpp) | Lists camera IDs. Use `--watch` for changes. Adding `--modes` can open cameras and request permission. |
-| [Record a clip](Modules/AudioWriter.md#record-five-seconds) | `<Dune/Audio/Input.hpp>` and `<Dune/Audio/Writer.hpp>` · `Dune::Audio` | `audio` · [DuneAudioRecorder](../Examples/Audio/Recorder.cpp) | `--record Build/Take.wav` **opens the microphone** for five seconds of mono WAVE. Check the reported gaps and dropped frames. |
-| [Choose a capture mode](Modules/Camera.md#choose-a-mode) | `<Dune/Renderer/Camera.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererCamera](../Examples/Renderer/Camera.cpp) | `--configure 1280 720 30` **opens the camera** and prints negotiated settings. If `--exact 1280 720 30` fails, probe the camera with `--modes`. |
-| [Adjust camera controls](Modules/Camera.md#camera-controls) | `<Dune/Renderer/Camera.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererCamera](../Examples/Renderer/Camera.cpp) | `--controls` **opens the camera**. Type `q` to leave settings unchanged. A test write can persist if restoration fails. |
-| [Filter live video](Modules/Camera.md#show-live-video) | `<Dune/Renderer.hpp>` and `<Dune/Window.hpp>` · `Dune::Renderer` | `renderer` · [DuneRendererWebcam](../Examples/Renderer/Webcam.cpp) | **Opens the camera on launch.** Press F to cycle through filters or Escape to exit. |
-| [Match video to audio](Modules/Devices.md#match-a-video-frame-to-audio) | `<Dune/Audio/Input.hpp>` and `<Dune/Renderer/Camera.hpp>` · `Dune::Audio` and `Dune::Renderer` | `all` · [DuneMediaSync](../Examples/Media/Sync.cpp) | Simulated timestamps give a first offset of 96 samples. `--live` **opens the camera and microphone** for five seconds and reports timing and losses. |
-
-For a specific type, method or enumerator, open the [name index](Reference/README.md). Each topic links to its declaring header and example. See [native graphics](Guides/Interop.md) for integrating another graphics API and [verification](Development/Verification.md) for test and hardware requirements.
+For a specific type, method or enumerator, open the [name index](Reference/README.md). Each topic links to its declaring header and guide. See [native graphics](Guides/Interop.md) for integrating another graphics API and [verification](Development/Verification.md) for test and hardware requirements.

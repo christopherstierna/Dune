@@ -43,8 +43,8 @@ opacity.Advance(500ms);
 const float half = opacity.Value();
 ```
 
-Advance by a frame timer's delta or seek directly. Negative deltas rewind. Non-looping tracks clamp to both endpoints. Looping tracks wrap into [0, duration), including negative offsets. `Value()` uses binary search and performs no internal allocation. Core value types and cursors have independent state. Synchronize concurrent mutation of the same cursor. The [keyframes example](../../Examples/Animation/Keyframes.cpp) prints nine samples over one cycle.
+Advance by a frame timer's delta or seek directly. Negative deltas rewind. Non-looping tracks clamp to both endpoints. Looping tracks wrap into [0, duration), including negative offsets. `Value()` uses binary search and performs no internal allocation. Core value types and cursors have independent state. Synchronize concurrent mutation of the same cursor.
 
 ## Extension and tests
 
-Add an overload of `Lerp` in the owning namespace of an interpolable type. Test extrapolation, endpoint preservation and any invalid input rules before using the type with timelines. Keep stateful playback separate from mathematical evaluation. Extend [Values.cpp](../../Tests/Values.cpp), then build `ValuesTest` and `DuneAnimationKeyframes` with tests and examples enabled. Run `ctest --test-dir Build/Debug -R '^Values$' --output-on-failure` for that build tree.
+Add an overload of `Lerp` in the owning namespace of an interpolable type. Test extrapolation, endpoint preservation and any invalid input rules before using the type with timelines. Keep stateful playback separate from mathematical evaluation. Extend [Values.cpp](../../Tests/Values.cpp), then build `ValuesTest` with tests enabled. Run `ctest --test-dir Build/Debug -R '^Values$' --output-on-failure` for that build tree.

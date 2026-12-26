@@ -74,15 +74,6 @@ An empty optional reports denied access. An error can indicate an unavailable se
 | Windows | The shell displays a balloon through a temporary notification area icon. The title and body also have limits of 63 and 255 UTF-16 units. Up to 64 pending icons are retained until a click, dismissal, timeout or one minute of inactivity. Explicitly disabled notifications report denied where detectable. There is no permission prompt. |
 | X11 and Wayland | Requires optional GIO, a session bus and the freedesktop Notifications service. Activation requires the server's actions capability. Removal and expiration can both report dismissal. The latest 256 submissions can be correlated with native signals. No permission prompt is available. |
 
-## Try the example
+## Verify desktop integration
 
-Build [Services](../../Examples/Window/Services.cpp) with the core preset.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowServices
-```
-
-Run `Build/Presets/core/Examples/DuneWindowServices` on Linux, adding `.exe` on Windows. On macOS run `Build/Presets/core/Examples/DuneWindowServices.app/Contents/MacOS/DuneWindowServices` from the terminal to see the log.
-
-Change the desktop mode and accent separately. Check the printed palette after each change. Press P to explicitly request permission when needed and N to submit a sample export notification with an icon. The example creates no export file. Try clicking one notification and dismissing another, then compare the reported IDs with the accepted submissions. Press Escape to close.
+Change the desktop mode and accent separately. Compare the events with a fresh palette. Test notification activation and dismissal in a [supported desktop session](../Development/Verification.md#desktop-integration).

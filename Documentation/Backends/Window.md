@@ -56,7 +56,7 @@ The table describes source implementations. It does not certify target runtime b
 
 ## Desktop integration
 
-[Commands](../Modules/Commands.md) share one lookup order across native menus and keyboard shortcuts. The pump resolves matching keys before text conversion. The [example](../../Examples/Window/Commands.cpp) also works without menus. Report support for menu bars and popups separately in `WindowCapabilities`.
+[Commands](../Modules/Commands.md) share one lookup order across native menus and keyboard shortcuts. The pump resolves matching keys before text conversion. Shortcuts also work without menus. Report support for menu bars and popups separately in `WindowCapabilities`.
 
 * [AppKit](../../Source/Window/MacMenus.mm) swaps the application menu on key-window changes and restores the host menu when a Dune bar detaches. The application submenu receives About, Settings and Quit roles. Physical bindings can still work without a displayed key equivalent. Popups use the flipped client view in points.
 * [Win32](../../Source/Window/WindowsMenus.cpp) maps short native IDs to 64-bit actions. Measure the client rectangle in pixels around a bar change, including wrapped menu rows. The [message pump](../../Source/Window/Win32.cpp) calls `TranslateAcceleratorW` for the winning shortcut before normal translation. Menu selections use `WM_COMMAND`. Popups convert scaled client positions to screen pixels.
@@ -183,7 +183,7 @@ AppKit uses native hands, axis resize and forbidden cursors. It uses [built-in i
 
 ## Custom window hit testing
 
-Check `Capabilities().hitTest` before installing a main-thread `Window::SetHitTest` callback. Use logical content coordinates and return `HitTest::Client` for controls, `Drag` for a title strip, or a resize edge or corner. Fixed-size windows treat resize results as ordinary content. `HitTestAt` lets the application use the same classification for cursor feedback, as in [CustomFrame](../../Examples/Renderer/CustomFrame.cpp). The peer owns the callback across window moves. Keep captures valid and avoid mutating the window or dispatching events from inside it. Pass an empty callback to remove it.
+Check `Capabilities().hitTest` before installing a main-thread `Window::SetHitTest` callback. Use logical content coordinates and return `HitTest::Client` for controls, `Drag` for a title strip, or a resize edge or corner. Fixed-size windows treat resize results as ordinary content. `HitTestAt` lets the application use the same classification for cursor feedback. The peer owns the callback across window moves. Keep captures valid and avoid mutating the window or dispatching events from inside it. Pass an empty callback to remove it.
 
 * AppKit starts a native window drag on a left press. For custom resize areas Dune [tracks the initial frame and screen displacement](../../Source/Window/Pointer.hpp), applying client size limits and a compatible aspect ratio while anchoring the opposite edge.
 * Win32 keeps native nonclient results from `DefWindowProcW`. For client points it maps `WM_NCHITTEST` to caption, edge or corner codes. A maximized window ignores custom resize results.

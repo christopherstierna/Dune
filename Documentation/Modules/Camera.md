@@ -43,14 +43,14 @@ int main() {
 
 ## Choose a camera and preview it
 
-The [camera example](../../Examples/Renderer/Camera.cpp) lists devices without starting video. With a camera available and permission to use it, run the preview or save a snapshot.
+With `--list`, [Webcam](../../Examples/Renderer/Webcam.cpp) lists devices without starting video. With a camera available and permission to use it, run the preview or save a snapshot.
 
 ```sh
 cmake --preset renderer -DCMAKE_BUILD_TYPE=Release
-cmake --build --preset renderer --target DuneRendererCamera
-Build/Presets/renderer/Examples/DuneRendererCamera --list
-Build/Presets/renderer/Examples/DuneRendererCamera --preview
-Build/Presets/renderer/Examples/DuneRendererCamera --save Build/Frame.qoi
+cmake --build --preset renderer --target DuneRendererWebcam
+Build/Presets/renderer/Examples/DuneRendererWebcam --list
+Build/Presets/renderer/Examples/DuneRendererWebcam --preview
+Build/Presets/renderer/Examples/DuneRendererWebcam --save Build/Frame.qoi
 ```
 
 Append a quoted ID from `--list` to either capture command, for example `--preview "/dev/video2"` on Linux. In your code, check the result of `dune::CameraDevices()`, show each entry's `name` and pass the chosen `id` to `Camera::Open(id)`. An explicit ID selects only that device. Treat IDs as snapshots. Re-enumerate after a disconnect. An empty ID selects the macOS default or the first enumerated camera on Windows and Linux.
@@ -64,9 +64,9 @@ Append a quoted ID from `--list` to either capture command, for example `--previ
 [CameraModes](../Reference/Renderer/Camera.md#cameramodes) probes a particular device. Pass the same ID to both enumeration and open. A probe can open native resources, require permission or fail if the device is busy. Supply a camera ID to the following commands to override the default device.
 
 ```sh
-Build/Presets/renderer/Examples/DuneRendererCamera --modes
-Build/Presets/renderer/Examples/DuneRendererCamera --configure 1280 720 30
-Build/Presets/renderer/Examples/DuneRendererCamera --exact 1280 720 30
+Build/Presets/renderer/Examples/DuneRendererWebcam --modes
+Build/Presets/renderer/Examples/DuneRendererWebcam --configure 1280 720 30
+Build/Presets/renderer/Examples/DuneRendererWebcam --exact 1280 720 30
 ```
 
 The two configuration commands open a preview, print requested and negotiated settings, then report known drops on exit. The example accepts integer rates. The API also accepts fractional rates.
@@ -116,10 +116,10 @@ The zero-based sequence includes observed skips. `DroppedFrames()` counts known 
 
 ## Camera controls
 
-Use the [camera example](../../Examples/Renderer/Camera.cpp) as a console control panel. It opens the selected device and lists supported controls with current values, units, ranges, increments and restrictions.
+Use the [Webcam application](../../Examples/Renderer/Webcam.cpp) as a console control panel. It opens the selected device and lists supported controls with current values, units, ranges, increments and restrictions.
 
 ```sh
-Build/Presets/renderer/Examples/DuneRendererCamera --controls
+Build/Presets/renderer/Examples/DuneRendererWebcam --controls
 ```
 
 Enter a displayed control number and a temporary value separated by a space. The example attempts one write, reads the result, restores the original value and checks restoration. Type `q` to exit without a change. Some controls persist outside the application. An unplug or error can prevent restoration.
@@ -138,7 +138,7 @@ macOS exposes the three automatic/locked switches only where the device supports
 
 | Platform | Setup and capture path |
 | --- | --- |
-| [macOS](../../Source/Renderer/CameraApple.mm) | Add a nonempty `NSCameraUsageDescription` to the host application's Info.plist. For Continuity Camera on recent systems also include `NSCameraUseContinuityCameraDeviceType`. See the [example plist template](../../Examples/Renderer/Camera.plist.in) and [link options](../../Examples/CMakeLists.txt) for command-line programs. Sandboxed apps also need the camera entitlement. First open can wait up to 60 seconds for consent. AVFoundation converts the selected capture format to BGRA. |
+| [macOS](../../Source/Renderer/CameraApple.mm) | Add a nonempty `NSCameraUsageDescription` to the host application's Info.plist. For Continuity Camera on recent systems also include `NSCameraUseContinuityCameraDeviceType`. See the [Webcam plist](../../Examples/Renderer/Camera.plist) and [link options](../../Examples/CMakeLists.txt) for command-line programs. Sandboxed apps also need the camera entitlement. First open can wait up to 60 seconds for consent. AVFoundation converts the selected capture format to BGRA. |
 | [Windows](../../Source/Renderer/CameraWindows.cpp) | Enable camera access for desktop apps in Windows privacy settings. The [Media Foundation source reader](https://learn.microsoft.com/en-us/windows/win32/medfound/using-the-source-reader-in-asynchronous-mode) requests RGB32 asynchronously after selecting the [native media type](https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsourcereader-getnativemediatype). A format change requires reopening. |
 | [Linux](../../Source/Renderer/CameraLinux.cpp) | Requires `linux/videodev2.h` at build time and read/write access to the chosen `/dev/video*` node. Discovery checks single-plane [V4L2 streaming](https://docs.kernel.org/userspace-api/media/v4l/mmap.html) devices. By default Dune requests 640 × 480 progressive YUYV with limited-range BT.601 or BT.709, then tries MJPEG. The driver can choose another size. For stepwise sizes and intervals, the probe shows representative limits and the configuration path also tries the requested size or rate rounded to a valid step. Portal-only cameras and multi-plane devices are unsupported. |
 

@@ -21,7 +21,7 @@ Titles are UTF-8 without embedded NUL. Client dimensions range from 1 to 32767 p
 
 Use `Size()` for client coordinates and `FramebufferSize()` for drawable pixels. The origin is at the top left. Positive x is right and positive y is down. Desktop coordinates can be negative. The window manager may include decorations in position measurements. Always requery pixel size when scaling changes. A minimized drawable can have zero area.
 
-Call `Monitors()` for an owned snapshot, even before creating a window. With live windows, keep pumping events and requery after `EventMonitorsChanged`. One physical change may cause multiple notifications. Each active output reports unique physical resolution and refresh pairs where advertised. A zero rate means unknown or variable. Mirrored outputs may share bounds. A primary display may be unspecified. Wayland desktop bounds are approximate. See [platform differences](../Backends/Window.md#display-discovery) and run [Displays](../../Examples/Window/Displays.cpp) with `--watch` for live updates.
+Call `Monitors()` for an owned snapshot, even before creating a window. With live windows, keep pumping events and requery after `EventMonitorsChanged`. One physical change may cause multiple notifications. Each active output reports unique physical resolution and refresh pairs where advertised. A zero rate means unknown or variable. Mirrored outputs may share bounds. A primary display may be unspecified. Wayland desktop bounds are approximate. See [platform differences](../Backends/Window.md#display-discovery).
 
 ## Observe and restore windows
 
@@ -46,11 +46,9 @@ void Restore(dune::Window &window, const dune::WindowPlacement &saved) {
 * `SetAspectRatio(dune::Size2u{ 16, 9 })` constrains interactive resize. Each component must be in [1,32767]. Clear the constraint with `std::nullopt`. Choose compatible min/max dimensions. Size limits and compositor-managed states can take precedence. Programmatic `SetSize` remains a separate request.
 * `child.SetParent(&owner)` requests a transient relationship between two independently owned top-level windows. Check both the capability and result. A cycle is invalid. The parent ID follows moves. `SetParent(nullptr)` and parent destruction detach the child without destroying it. Keep pumping for the remaining windows.
 
-Run [MultipleWindows](../../Examples/Window/MultipleWindows.cpp). Use C to center, A and U to constrain or release resizing, P to restore the initial snapshot and T to toggle parenting. Close the parent first to check the second window remains usable.
-
 ## Desktop integration
 
-Link only `Dune::Window` and keep a live window on the main thread. Try the [desktop examples](../../Examples/README.md#desktop-integration). Check each [desktop capability](../Backends/Window.md#desktop-integration) independently.
+Link only `Dune::Window` and keep a live window on the main thread. Check each [desktop capability](../Backends/Window.md#desktop-integration) independently.
 
 * [Share actions](Commands.md) between menu bars, context menus and shortcuts. Route `EventCommand` by document ID and open [browser help](Commands.md#open-documentation) with an application action.
 * [Follow the system theme](Services.md) using optional colors, contrast and motion preferences. Check authorization before sending [desktop notifications](Services.md#send-an-export-notification).
@@ -98,7 +96,7 @@ std::expected<bool, dune::Error> CanClose(const dune::Window &owner, std::string
 }
 ```
 
-Try the [unsaved note example](../../Examples/README.md#native-dialogs) with `cmake --build --preset core --target DuneWindowDialogs` after configuring `core`. Press Escape, choose Save, cancel Save As and press T to check that the note is still editable. See [atomic replacement](Core.md#read-and-replace-files) for write guarantees.
+In [Editor](../../Examples/README.md#editor), edit the note, close it, choose Save and cancel Save As. Check that the note is still editable. See [atomic replacement](Core.md#read-and-replace-files) for write guarantees.
 
 ### Messages, decisions and input
 
@@ -176,13 +174,11 @@ Use a UTF-8 title (1024 bytes maximum), an optional absolute `initialDirectory` 
 
 The returned paths are owned. Each is limited to 32,767 native units, the selection to 1,024 paths and 4 MiB of native path storage. Linux also limits the encoded URI list to 4 MiB and each decoded path to 4,096 bytes. Unsupported services return `Unsupported`. The [platform notes](../Backends/Window.md#native-dialogs) explain filter and parenting differences. Native save panels handle overwrite prompts. Acceptance only selects a name. Handle [writing or replacing it](Core.md#read-and-replace-files) separately, as permissions or content may change after selection.
 
-Run [FileBrowser](../../Examples/Window/FileBrowser.cpp) for all four operations without opening or writing the selected files.
-
 ## Temporary display modes
 
 `SetFullscreen(true)` uses desktop fullscreen. For a deliberate resolution change, check `Capabilities().exclusiveFullscreen`, focus a visible window, then pass an advertised `DisplayMode` for its display to `SetExclusiveFullscreen`. Use a zero refresh rate to leave the choice to the backend. Only one Dune window can own a mode at once. Leave it explicitly with `SetExclusiveFullscreen(std::nullopt)` and check for restoration errors. Focus loss or teardown also attempts release. Win32 restores the saved placement when leaving the mode, including on hide or minimize. Check `IsExclusiveFullscreen()` before drawing again. Recreate dependent resources after size changes.
 
-Core Graphics captures the window's display and uses a borderless window above the shielding level. Win32 tests a same-color-depth mode, then applies temporary display settings. X11 selects the unmirrored output at the window center and requests EWMH fullscreen within the existing root geometry. The window manager retains placement authority. Wayland does not grant clients control over physical display modes. Avoid mode changes during hotplug, while another application controls the output, or during desktop fullscreen transitions. See [Displays](../../Examples/Window/Displays.cpp) with `--exclusive WIDTH HEIGHT`.
+Core Graphics captures the window's display and uses a borderless window above the shielding level. Win32 tests a same-color-depth mode, then applies temporary display settings. X11 selects the unmirrored output at the window center and requests EWMH fullscreen within the existing root geometry. The window manager retains placement authority. Wayland does not grant clients control over physical display modes. Avoid mode changes during hotplug, while another application controls the output, or during desktop fullscreen transitions.
 
 ## Changing the frame
 
@@ -190,7 +186,7 @@ Core Graphics captures the window's display and uses a borderless window above t
 
 Set `WindowConfig::opacity` to request whole-window alpha before the window appears. Omit it for normal window creation. An explicit value outside [0,1] throws `std::invalid_argument`. Construction fails with `std::runtime_error` if the request is unsupported, including on Wayland or X11 without the window manager property. On Windows specify even an initial value of `1.f` to enable later changes. This selects a [different native window class](../Guides/Interop.md).
 
-`SetOpacity` applies a factor from 0 through 1 to the whole window when `Capabilities().opacity` is true. Set 1 to restore normal opacity. The [PointerModes example](../../Examples/Input/PointerModes.cpp) toggles opacity with O and decorations with D.
+`SetOpacity` applies a factor from 0 through 1 to the whole window when `Capabilities().opacity` is true. Set 1 to restore normal opacity.
 
 ## Custom window hit testing
 
@@ -222,14 +218,6 @@ std::expected<void, dune::Error> InstallFrame(dune::Window &window) {
 
 On X11 the manager must support `_NET_WM_MOVERESIZE`. On Wayland a seat and the optional xdg-shell bindings allow a compositor-driven move or resize even though absolute positioning is unavailable. See the [backend matrix](../Backends/Window.md) for platform differences.
 
-Run [CustomFrame](../../Examples/Renderer/CustomFrame.cpp) on a desktop with text layout support. Drag the dark bar, resize from the sides and corners, click the center to cycle cursors and use the red close button or Escape to exit. The example uses Renderer to draw the controls. Hit testing itself needs only Window.
-
-```sh
-cmake --preset renderer
-cmake --build --preset renderer --target DuneRendererCustomFrame
-Build/Presets/renderer/Examples/DuneRendererCustomFrame
-```
-
 ## Icons and cursors
 
 Use `window.SetCursor(dune::Cursor::Hand)` for a clickable link and restore `Cursor::Arrow` when leaving it. A cursor describes the action. To make the title bar draggable, install a [hit test](#custom-window-hit-testing) separately. Update the cursor when the target or drag state changes and check the returned result.
@@ -247,7 +235,7 @@ Use `window.SetCursor(dune::Cursor::Hand)` for a clickable link and restore `Cur
 
 Check `Capabilities().icon` and `Capabilities().customCursor` independently. Both `SetIcon(pixels, size)` and `SetCursor(pixels, size, hotspot)` copy a top-down row-major array of straight RGBA `Color` values. Each dimension must be 1–256 pixels. The cursor hotspot is relative to the upper left and must be inside the image. No Renderer dependency is needed. A server may impose smaller limits.
 
-Use `ResetIcon()` to remove the per-window icon and `SetCursor(dune::Cursor::Arrow)` to restore the normal pointer where available. Invalid dimensions return `InvalidArgument` before native calls. Valid requests on an unavailable backend return `Unsupported`. The desktop decides which icon to display. On Wayland, an optional toplevel icon protocol accepts square images. Dune centers other sizes with transparent padding. Press `f` in the example to request keyboard focus on the other window. On Wayland this needs xdg-activation-v1 and a recent focused key or button interaction. Check `EventFocus` for the compositor’s decision. See [MultipleWindows](../../Examples/Window/MultipleWindows.cpp) for two independent windows and [native behavior](../Backends/Window.md#window-images) for ownership.
+Use `ResetIcon()` to remove the per-window icon and `SetCursor(dune::Cursor::Arrow)` to restore the normal pointer where available. Invalid dimensions return `InvalidArgument` before native calls. Valid requests on an unavailable backend return `Unsupported`. The desktop decides which icon to display. On Wayland, an optional toplevel icon protocol accepts square images. Dune centers other sizes with transparent padding. Requesting focus on Wayland needs xdg-activation-v1 and a recent focused key or button interaction. Check `EventFocus` for the compositor’s decision. See [native behavior](../Backends/Window.md#window-images) for ownership.
 
 ## Pointer modes
 
@@ -257,15 +245,13 @@ Enable one mode at a time on the focused window. Disable that mode before switch
 
 While confined, read `EventMouseMoved::position` in logical client units. AppKit keeps the system pointer associated and uses its normal absolute motion and acceleration in the interior. It corrects positions beyond the client boundary and derives confined deltas from bounded positions. Keep pumping events so the window can enforce the boundary. AppKit relative mode still uses device deltas.
 
-Run [PointerModes](../../Examples/Input/PointerModes.cpp) from the `core` preset as `DuneInputPointerModes`. Press S to cycle cursor styles, C to compare confined motion with free motion, R to try relative movement, Escape to release and Q to exit. See [native behavior](../Backends/Window.md#pointer-control-and-decorations) before integrating with a host that manages grabs or pointer constraints.
-
 ## Running the event loop
 
 An optional [immediate-mode GUI](GUI.md#frame-loop) consumes the same chronological batch. Pass application appearance events to every context and scope gamepad input to the active one. After submission, use `GUIFrame::consumed` to route remaining input to your scene. Application close and quit handling stays in the event loop. Use a wake-aware wait when serving [native assistive actions](GUI.md#input-and-accessibility).
 
 See the [event API](../Reference/Window/Event.md#waitevent) and [timed event loop guide](EventLoop.md) for scheduling a repaint, handling exposure and waking the main thread from a worker. `RequestRedraw()` coalesces pending requests per window. `WaitEventFor` and `WaitEventUntil` distinguish an event, timeout, wake and final teardown.
 
-[BasicWindow](../../Examples/Window/BasicWindow.cpp) uses blocking waits for an idle app. An animation or renderer usually drains the queue once per frame.
+[Editor](../../Examples/Renderer/Editor.cpp) uses blocking waits for an idle app. An animation or renderer usually drains the queue once per frame.
 
 ```cpp
 while (auto event = dune::PollEvent()) {
@@ -291,10 +277,10 @@ Creation, focus, movement, resize, input and close requests carry the originatin
 ## Mapping inputs
 
 * `Input()` is the latest state of events already dispatched by the native pump. A single native message can generate several Dune events. Process events in order for exact transitions. Focus loss clears pressed keys, buttons and modifiers to avoid stuck inputs. A standalone `InputState` can replay events for one ID.
-* Use [portable keys and shortcuts](EventLoop.md#bind-an-action) for bindings. The original `scanCode` and `keyCode` fields remain backend-specific. AppKit uses hardware key codes and the first scalar ignoring modifiers. Win32 uses extended scan codes and virtual keys. X11 uses X keycodes and KeySyms. Wayland uses evdev codes and xkbcommon. Save the backend with native bindings. Use committed UTF-8 `EventText` for text. When `Capabilities().composition` is true, replace the transient pre-edit string with each `EventComposition` and clear it on an empty update. Apply each commit once. See [editing text](#editing-text) for automatic command handling and IME candidate positioning or [TextInput](../../Examples/Input/TextInput.cpp) for raw events.
+* Use [portable keys and shortcuts](EventLoop.md#bind-an-action) for bindings. The original `scanCode` and `keyCode` fields remain backend-specific. AppKit uses hardware key codes and the first scalar ignoring modifiers. Win32 uses extended scan codes and virtual keys. X11 uses X keycodes and KeySyms. Wayland uses evdev codes and xkbcommon. Save the backend with native bindings. Use committed UTF-8 `EventText` for text. When `Capabilities().composition` is true, replace the transient pre-edit string with each `EventComposition` and clear it on an empty update. Apply each commit once. See [editing text](#editing-text) for automatic command handling and IME candidate positioning.
 * Mouse positions use logical content coordinates. Scroll deltas can have fractions. A precise scroll is measured in finer device units. Use [pointer modes](#pointer-modes) for locked or confined input. A custom cursor takes a copy of straight RGBA pixels.
 * `EventTouch` positions use [0,1] with the top-left at zero. AppKit sets `EventTouch::indirect` on trackpad contacts. These positions describe the finger on the pad and can differ from the cursor. Use `EventMouseMoved` and `EventMouseButton` for cursor interaction. A finger can stay on the pad through an entire click and release. Windows uses the digitizer's mapped display. [Linux](../Backends/Window.md#touch-on-linux) uses the logical client area at contact begin, clamping movement outside that area. Track each contact by window and contact ID from `Began` until `Ended` or `Cancelled`. Discard state for destroyed windows.
-* `EventPen` positions use logical client units. Pressure ranges from zero to one. Physical devices and OS gesture policy affect delivery. See [MultipleWindows](../../Examples/Window/MultipleWindows.cpp) and [Win32 details](../Backends/Window.md#touch-and-pen-on-windows).
+* `EventPen` positions use logical client units. Pressure ranges from zero to one. Physical devices and OS gesture policy affect delivery. See [Win32 details](../Backends/Window.md#touch-and-pen-on-windows).
 
 ## Editing text
 
@@ -348,7 +334,7 @@ Build/Presets/renderer/Examples/DuneRendererEditor
 
 ## Clipboard and file drops
 
-Check `window.Capabilities().clipboard` and `.fileDrop` at the time of use. Call `SetClipboardText` with UTF-8 and no embedded NUL. `ClipboardText()` returns an owned UTF-8 string or an error. Empty text is valid. In [TextInput](../../Examples/Input/TextInput.cpp), press Ctrl+C or Command+C to replace the clipboard with a sample, then use Ctrl+V or Command+V to check it. The example reports the byte count without printing pasted data.
+Check `window.Capabilities().clipboard` and `.fileDrop` at the time of use. Call `SetClipboardText` with UTF-8 and no embedded NUL. `ClipboardText()` returns an owned UTF-8 string or an error. Empty text is valid.
 
 On Linux, keep a window open and pump events to serve other clients. A clipboard request can wait up to one second for a peer while the display server is responsive. Read in response to a user action, outside a frame's drawing loop. Wayland also requires keyboard focus for reads and a focused key or button interaction for writes. Publishing a selection does not guarantee persistence after the final window closes.
 
@@ -360,7 +346,7 @@ Call `Gamepads()` on the main thread with at least one live window. A successful
 
 Route `EventGamepadConnection`, `EventGamepadButton` and `EventGamepadAxis` by controller ID. Their window ID is zero. Keep a controller ID only until observed disconnection or final window teardown. A reconnect receives a new ID. Polling can miss a very short press or a disconnect and reconnect between readings. Initial discovery can take a polling interval.
 
-Check `GamepadState::vibration` before requesting a pulse with `Vibrate(id, intensity, duration)`. Use intensity in [0,1] and a duration greater than zero and at most five seconds. Check the result because availability can change between discovery and the request. The [Gamepad example](../../Examples/Input/Gamepad.cpp) enables pulses only with `--vibrate`.
+Check `GamepadState::vibration` before requesting a pulse with `Vibrate(id, intensity, duration)`. Use intensity in [0,1] and a duration greater than zero and at most five seconds. Check the result because availability can change between discovery and the request.
 
 See [platform coverage](../Backends/Window.md), [native graphics interop](../Guides/Interop.md) and [examples](../../Examples/README.md).
 

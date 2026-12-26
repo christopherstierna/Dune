@@ -2,7 +2,7 @@
 
 Use [GUI](../Reference/GUI/GUI.md) to submit the part of your interface that is visible now. A button returns its activation immediately. Editors change your document. Removing the call removes the control. Your application owns the model, including selection, scroll positions, open sections, panel layout and undo history.
 
-Enable `DUNE_GUI` and link `Dune::GUI` for layout, input and drawing commands. To [draw the controls](#drawing-an-overlay), also enable `DUNE_RENDERER` and link `Dune::Renderer`. Both switches default to off. See [build combinations](../Guides/Build.md#standard-build), the [settings loop](../../Examples/GUI/Settings.cpp) and the [interactive showcase](../../Examples/README.md#immediate-mode-gui).
+Enable `DUNE_GUI` and link `Dune::GUI` for layout, input and drawing commands. To [draw the controls](#drawing-an-overlay), also enable `DUNE_RENDERER` and link `Dune::Renderer`. Both switches default to off. See [build combinations](../Guides/Build.md#standard-build), the [recorder loop](../../Examples/Audio/Recorder.cpp) and the [interactive showcase](../../Examples/README.md#immediate-mode-gui).
 
 ## Frame loop
 
@@ -39,7 +39,7 @@ For a live window call `ui.BeginFrame(window, events)`. This overload reads the 
 
 All bounds use logical client coordinates with the origin at top left. The right and bottom edges are exclusive. Nested groups intersect their clips. The resulting rectangle limits both drawing and interaction. `GUIOptions::bounds` places an item explicitly without advancing the flow. Reserve its slot with `Space` when mixing explicit and flowing controls. A narrow single-line control shortens the visible caption at a grapheme boundary and adds an ellipsis when it fits. The accessible name and stable ID still use the full input. Flow labels wrap.
 
-A standard button or single-line field is 32 logical units tall with the default 14-unit font. A panel leaves 12 units on every side and consecutive controls have an 8-unit gap. Reserve extra space with `margin` only where needed. A flow item adds its vertical margins to the requested height. A grid takes both margins out of the assigned cell. Use `Available()` inside the panel to size a scroll area or grid, as in [Settings](../../Examples/GUI/Settings.cpp).
+A standard button or single-line field is 32 logical units tall with the default 14-unit font. A panel leaves 12 units on every side and consecutive controls have an 8-unit gap. Reserve extra space with `margin` only where needed. A flow item adds its vertical margins to the requested height. A grid takes both margins out of the assigned cell. Use `Available()` inside the panel to size a scroll area or grid.
 
 Tab backgrounds sit inside their cells. The whole cell responds to a click, including the space around the highlight. Arrow keys update the selected page, accessible selection and highlight together. A dock with just one tab shows its title at the leading edge. You can still drag the title to move the panel.
 

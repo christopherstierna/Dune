@@ -1,22 +1,12 @@
 # System tray and menu bar icons
 
-[Window guide](Window.md) · [Tray API](../Reference/Window/Tray.md) · [Tray example](../../Examples/Window/Tray.cpp)
+[Window guide](Window.md) · [Tray API](../Reference/Window/Tray.md)
 
 Use a [`TrayIcon`](../../Include/Dune/Window/Tray.hpp) to restore a hidden document or offer quick actions. Link `Dune::Window` and include `<Dune/Window.hpp>`. All operations run on the window thread.
 
 ## Keep a window alive
 
-Run the example with optional modules off.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowTray
-Build/Presets/core/Examples/DuneWindowTray
-```
-
-On Windows use `Build\Presets\core\Examples\DuneWindowTray.exe`. Press H to hide the window. Click the icon to restore it or use its context menu to choose **Restore window**. Hide it again and choose **Quit**. Check that the icon disappears. If the desktop has no compatible tray, the example reports the error before it can hide the window.
-
-Wayland lacks visibility control. There the example leaves the window visible and requests focus when the icon or **Focus window** action is chosen. The compositor can reject this request.
+Check that the tray is available before hiding the last window. On Wayland, leave the window visible and request focus when the icon is activated. The compositor can reject this request.
 
 Create at least one window first. Call `SetApplicationCommands` to register the actions and refer to them by ID in the menu. For an icon with no menu, omit the third argument.
 

@@ -1,5 +1,5 @@
-#include "../Examples/Media/Timeline.hpp"
 #include "Check.hpp"
+#include "Timeline.hpp"
 
 int main() {
   using namespace std::chrono_literals;

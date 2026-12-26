@@ -8,19 +8,19 @@
 
 [The Crossing](Examples/Renderer/Showcase.cpp) draws this landscape from code. [Build and run the showcase](Examples/README.md#the-crossing) or save a frame without a display.
 
-## Run your first window
+## Run an application
 
-Use CMake 3.25+, Ninja and a C++23 compiler with `std::expected`. On macOS use Apple Clang and the macOS SDK. On Windows use a Visual Studio developer shell. On Linux supply Xlib or the [Wayland development packages](Documentation/Guides/Build.md#prerequisites). Dune never installs dependencies during configuration.
-
-Run these commands from the Dune directory in a desktop session.
+Use CMake 3.25+, Ninja and a C++23 compiler with `std::expected`. Check the [platform prerequisites](Documentation/Guides/Build.md#prerequisites) first. On Windows and Linux this preset needs stb. Dune never installs dependencies during configuration.
 
 ```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowBasicWindow
-Build/Presets/core/Examples/DuneWindowBasicWindow
+cmake --preset renderer
+cmake --build --preset renderer --target DuneExamples
+Build/Presets/renderer/Examples/DuneRendererShowcase
 ```
 
-On Windows, run `.\Build\Presets\core\Examples\DuneWindowBasicWindow.exe`. Close the window to quit.
+On Windows run `.\Build\Presets\renderer\Examples\DuneRendererShowcase.exe`. Move the pointer, scroll to zoom, press 1–3 to change layers or click to pause. Escape exits.
+
+The same preset builds [Editor](Examples/README.md#editor) for writing and saving notes and [Webcam](Examples/README.md#webcam) for live video filters. Webcam opens the camera on launch. For all **five applications**, including [Dune Studio](Examples/README.md#immediate-mode-gui) and [Recorder](Examples/README.md#recorder), use the [all preset](Examples/README.md).
 
 ## Use Dune in your project
 
@@ -84,77 +84,19 @@ On Windows and Linux supply **stb** for Renderer and **miniaudio** for Audio. Li
 
 Rendering defaults to Software. Use `dune::Renderer canvas{ window, dune::RendererBackend::Auto };` to try the platform GPU with software fallback. See [choosing a backend](Documentation/Modules/Renderer.md#choosing-a-backend) for runtime discovery and explicit selection.
 
-### Try the 1.6 GUI
+## Explore Dune Studio
 
-Drag a material from Library into the canvas, change its color in Inspector and rearrange the panels. Open **Controls → Buttons** to try [button styles and actions](Documentation/Modules/GUI.md#buttons), or **Theme** to adjust colors, typography and motion. See the [showcase walkthrough](Examples/README.md#immediate-mode-gui) and the [small settings loop](Examples/GUI/Settings.cpp).
+[![Dune Studio with a material graph and docked panels](Examples/GUI/Showcase/Preview.png)](Examples/README.md#immediate-mode-gui)
+
+Drag a material from Library into the canvas, change its color in Inspector and rearrange the panels. Open **Controls → Buttons** to try [button styles and actions](Documentation/Modules/GUI.md#buttons), or **Theme** to adjust typography and motion.
 
 ```sh
 cmake --preset gui-renderer
-cmake --build --preset gui-renderer --target DuneGUIShowcase DuneGUISettings
+cmake --build --preset gui-renderer --target DuneGUIShowcase
 Build/Presets/gui-renderer/Examples/DuneGUIShowcase
 ```
 
-To [draw a GUI over a scene](Documentation/Modules/GUI.md#drawing-an-overlay), enable and link both `Dune::GUI` and `Dune::Renderer`. After `ui.EndFrame()`, call `renderer.DrawGUI(ui)` inside the renderer frame. For [headless replay](Examples/GUI/Replay.cpp), the `gui` preset builds `DuneGUIReplay` with GUI alone.
-
-### Try the 1.5 desktop examples
-
-Run [Commands](Examples/Window/Commands.cpp) with two windows. Edit one note with Command+E or Ctrl+E. Switch windows and check Save in the File menu, the context menu and with Command+S or Ctrl+S. On X11 and Wayland use the shortcuts. See [desktop examples](Examples/README.md#desktop-integration) for appearance, notifications, tray icons and the extended clipboard.
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowCommands
-Build/Presets/core/Examples/DuneWindowCommands
-```
-
-### Try the 1.4 native dialogs
-
-Run the [unsaved note example](Examples/README.md#native-dialogs) with all optional modules off. Press T to edit the note, then Escape for Save, Discard or Cancel. Cancel Save As and reopen the editor to check that the changes survived. Press I for the other dialogs, including color, password, progress and print settings. Linux uses [optional system packages](Documentation/Guides/Build.md#automatic-backend-selection).
-
-```sh
-cmake --preset core
-cmake --build --preset core --target DuneWindowDialogs
-Build/Presets/core/Examples/DuneWindowDialogs
-```
-
-### Try the 1.3 multimedia examples
-
-Process a generated [photo chart](Examples/Renderer/Photo.cpp) and [match video frames to audio blocks](Documentation/Modules/Devices.md#match-a-video-frame-to-audio). Both commands run without a display and use synthetic data.
-
-```sh
-cmake --preset all
-cmake --build --preset all --target DuneRendererPhoto DuneMediaSync
-Build/Presets/all/Examples/DuneRendererPhoto
-Build/Presets/all/Examples/DuneMediaSync
-```
-
-For real hardware, [inspect devices](Documentation/Modules/Devices.md#watch-a-device-list), [choose a camera mode](Documentation/Modules/Camera.md#choose-a-mode) or [record a WAVE file](Documentation/Modules/AudioWriter.md#record-five-seconds). The recorder requires an explicit `--record` and destination.
-
-### Try the 1.2 examples
-
-Run [CustomFrame](Examples/Renderer/CustomFrame.cpp) to drag the title bar, resize from an edge or click the center to cycle cursor shapes. In [Editor](Examples/Renderer/Editor.cpp), drag across lines and type to replace the selection. Undo with Command+Z on macOS or Ctrl+Z elsewhere. Both examples need a desktop and a text engine.
-
-```sh
-cmake --preset renderer
-cmake --build --preset renderer --target DuneRendererCustomFrame DuneRendererEditor
-Build/Presets/renderer/Examples/DuneRendererCustomFrame
-Build/Presets/renderer/Examples/DuneRendererEditor
-```
-
-For a headless example, try [fixed-step simulation](Documentation/Modules/Core.md#fixed-step-simulation) at two frame rates.
-
-### Try a camera or a font
-
-```sh
-cmake --preset renderer -DCMAKE_BUILD_TYPE=Release
-cmake --build --preset renderer --target DuneRendererWebcam DuneRendererCamera DuneRendererFont
-Build/Presets/renderer/Examples/DuneRendererWebcam
-Build/Presets/renderer/Examples/DuneRendererCamera --list
-Build/Presets/renderer/Examples/DuneRendererFont --list
-```
-
-[Webcam](Examples/Renderer/Webcam.cpp) opens the default camera in a resizable window. Grant camera access if prompted. Press F to cycle through filters. Press Escape or close the window to stop. The preview saves nothing.
-
-Use [Camera](Documentation/Modules/Camera.md) to select a device or write a snapshot with `--save Build/Frame.qoi`. In your application, `CaptureFrame()` returns an owning `dune::Image` on success. Use the [font example](Examples/Renderer/Font.cpp) with `--pick` on macOS and Windows, or `--system "Family" "Style"` with names from the list.
+See the [Studio walkthrough](Examples/README.md#immediate-mode-gui), [drawing an overlay](Documentation/Modules/GUI.md#drawing-an-overlay) and [replaying input without a display](Documentation/Modules/GUI.md#frame-loop).
 
 ## Development
 

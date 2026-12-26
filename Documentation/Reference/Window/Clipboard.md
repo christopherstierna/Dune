@@ -1,6 +1,6 @@
 # Clipboard · Dune Window
 
-[API index](../README.md) · [Clipboard guide](../../Modules/Clipboard.md) · [Window/Clipboard example](../../../Examples/Window/Clipboard.cpp)
+[API index](../README.md) · [Clipboard guide](../../Modules/Clipboard.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Clipboard.hpp>`](../../../Include/Dune/Window/Clipboard.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

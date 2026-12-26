@@ -1,6 +1,6 @@
 # Log · Dune Core
 
-[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Animation/Keyframes example](../../../Examples/Animation/Keyframes.cpp)
+[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Log.hpp>`](../../../Include/Dune/Core/Log.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

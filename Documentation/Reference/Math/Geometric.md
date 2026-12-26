@@ -1,6 +1,6 @@
 # Geometric · Dune Math
 
-[API index](../README.md) · [Math guide](../../Modules/Math.md) · [Math/Projection example](../../../Examples/Math/Projection.cpp)
+[API index](../README.md) · [Math guide](../../Modules/Math.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Math` and include [`<Dune/Math/Geometric.hpp>`](../../../Include/Dune/Math/Geometric.hpp). These templates use Core values. Angles are radians, vectors are columns and matrices use row-major storage. Check optional results before using degenerate geometry.
 

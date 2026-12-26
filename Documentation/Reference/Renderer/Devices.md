@@ -1,6 +1,6 @@
 # Devices · Dune Renderer
 
-[API index](../README.md) · [Devices guide](../../Modules/Devices.md) · [Renderer/CameraDevices example](../../../Examples/Renderer/CameraDevices.cpp)
+[API index](../README.md) · [Devices guide](../../Modules/Devices.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Renderer` and include [`<Dune/Renderer/Devices.hpp>`](../../../Include/Dune/Renderer/Devices.hpp). Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels.
 
@@ -47,7 +47,7 @@ One change with the latest snapshot, or the last known one on removal.
 
 ## CameraDeviceMonitor
 
-See [device discovery](../../Modules/Devices.md) and [the camera inspector](../../../Examples/Renderer/CameraDevices.cpp).
+See [device discovery](../../Modules/Devices.md) and [monitor tests](../../../Tests/CameraDevices.cpp).
 
 ```cpp
 class CameraDeviceMonitor

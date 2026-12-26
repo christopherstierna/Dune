@@ -1,6 +1,6 @@
 # Commands · Dune Window
 
-[API index](../README.md) · [Commands guide](../../Modules/Commands.md) · [Window/Commands example](../../../Examples/Window/Commands.cpp)
+[API index](../README.md) · [Commands guide](../../Modules/Commands.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Window` and include [`<Dune/Window/Commands.hpp>`](../../../Include/Dune/Window/Commands.hpp). Create and use windows on the main thread. A successful request can be asynchronous. Query capabilities before requesting optional operations. Unsupported operations return `ErrorCode::Unsupported`.
 

@@ -1,6 +1,6 @@
 # Table · Dune DataFormats
 
-[API index](../README.md) · [DataFormats guide](../../Modules/DataFormats.md) · [DataFormats/Settings example](../../../Examples/DataFormats/Settings.cpp)
+[API index](../README.md) · [DataFormats guide](../../Modules/DataFormats.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::DataFormats` and include [`<Dune/DataFormats/Table.hpp>`](../../../Include/Dune/DataFormats/Table.hpp). Input is borrowed for the call. Returned documents, rows and strings own their contents. An omitted codec returns `ErrorCode::Unsupported`. File operations use Core and need no window.
 

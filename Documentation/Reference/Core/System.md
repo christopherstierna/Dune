@@ -1,6 +1,6 @@
 # System · Dune Core
 
-[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Window/SystemInfo example](../../../Examples/Window/SystemInfo.cpp)
+[API index](../README.md) · [Core guide](../../Modules/Core.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/System.hpp>`](../../../Include/Dune/Core/System.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 

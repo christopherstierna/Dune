@@ -128,7 +128,7 @@ Keep one storage format per renderer and convert at resource boundaries. This ma
 
 Use Vulkan compute on Linux to preserve order, stencil-free path coverage and packed pixel readback on X11 and Wayland. The Windows path shares [one HLSL implementation](../../Source/Renderer/Raster.hlsl) through D3D11. Direct2D presents the converted surface, leaving native paragraph rasterization independent of a hardware device. Software remains the explicit default. Hardware selection never silently switches APIs.
 
-Vulkan retains the device with resources but keeps native surfaces with the renderer. Bound the outstanding work with two fenced submission slots. Preserve strong resource references across submission and wait before mapped CPU updates. The trade-off is potentially slower access to host-visible memory on discrete devices. Measure against dedicated device storage before adding staging transfers. [OpenGL](../../Examples/Interoperability/Graphics/OpenGL.cpp) remains available for external graphics. Confirm production driver behavior on each Linux protocol before claiming parity.
+Vulkan retains the device with resources but keeps native surfaces with the renderer. Bound the outstanding work with two fenced submission slots. Preserve strong resource references across submission and wait before mapped CPU updates. The trade-off is potentially slower access to host-visible memory on discrete devices. Measure against dedicated device storage before adding staging transfers. [OpenGL](../../Tests/Interoperability/Graphics/OpenGL.cpp) remains available for external graphics. Confirm production driver behavior on each Linux protocol before claiming parity.
 
 ## 018 · Native shaping and a bounded glyph page
 
@@ -218,7 +218,7 @@ The stable peer owns the [hit test](../Modules/Window.md#custom-window-hit-testi
 
 ## 032 · Capture timing and recovery
 
-Core's [CaptureStamp](../Reference/Core/Time.md#capturestamp) identifies one camera frame or the first frame of an audio block. Convert native times to the monotonic clock when possible and mark arrival estimates. Frame sequence numbers reflect known losses within one stream. Signal discontinuities so a client can forget stale matches. Only the [synchronization example](../../Examples/Media/Sync.cpp) needs both capture modules.
+Core's [CaptureStamp](../Reference/Core/Time.md#capturestamp) identifies one camera frame or the first frame of an audio block. Convert native times to the monotonic clock when possible and mark arrival estimates. Frame sequence numbers reflect known losses within one stream. Signal discontinuities so a client can forget stale matches. Only the [synchronization test](../../Tests/MediaSync.cpp) needs both capture modules.
 
 The [audio queue](../../Source/Audio/CaptureQueue.hpp) preallocates samples and block descriptors. A single callback publishes what fits and counts the remaining frames as overruns. A partial read copies the descriptor before returning space, then advances the first frame time and sequence on the next read. File access and recovery stay on control threads.
 
@@ -238,7 +238,7 @@ Implement [image processing](../Modules/Renderer.md#cpu-image-processing) on CPU
 
 ## 035 · Modal Window dialogs
 
-[Window dialogs](../Modules/Window.md#native-dialogs) borrow one live owner. The [shared scope](../../Source/Window/Dialogs.hpp) rejects nested dialogs on the UI thread, including from progress callbacks. [Validation](../../Source/Window/Prompts.cpp) bounds text, button arrays and action IDs before constructing native controls. Adapters return positions in the original button list. Only the shared code maps a position or dismissal to an application ID. An absent decision must never destroy unsaved work. The [example](../../Examples/Window/Document.hpp) keeps the document until explicit discard or a completed write.
+[Window dialogs](../Modules/Window.md#native-dialogs) borrow one live owner. The [shared scope](../../Source/Window/Dialogs.hpp) rejects nested dialogs on the UI thread, including from progress callbacks. [Validation](../../Source/Window/Prompts.cpp) bounds text, button arrays and action IDs before constructing native controls. Adapters return positions in the original button list. Only the shared code maps a position or dismissal to an application ID. An absent decision must never destroy unsaved work. The [example](../../Examples/Renderer/Document.hpp) keeps the document until explicit discard or a completed write.
 
 Modal progress polls a nonblocking application callback on a native timer. This keeps native state on the window thread and lets the application manage synchronization, work lifetime and cancellation. The callback never needs a window handle. Masked input starts empty and returns ordinary text only on acceptance. Printer selection captures portable settings, leaving rendering and job submission outside Window.
 

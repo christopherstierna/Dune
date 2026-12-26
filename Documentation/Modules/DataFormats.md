@@ -1,20 +1,10 @@
 # Settings and text tables
 
-[Document reference](../Reference/DataFormats/Document.md) · [Table reference](../Reference/DataFormats/Table.md) · [Settings example](../../Examples/DataFormats/Settings.cpp)
+[Document reference](../Reference/DataFormats/Document.md) · [Table reference](../Reference/DataFormats/Table.md)
 
 Link **`Dune::DataFormats`** and include [`<Dune/DataFormats.hpp>`](../../Include/Dune/DataFormats.hpp). This optional library uses [Core](Core.md) alone. It works before creating a window, on a worker thread or in a command-line utility. Each result owns its data. Synchronize concurrent changes to the same value or file.
 
-## Run the settings example
-
-From a checkout, run these commands with an existing [C++23 toolchain](../Guides/Build.md#prerequisites).
-
-```sh
-cmake -S . -B Build/Formats -G Ninja -DDUNE_DATA_FORMATS=ON -DDUNE_BUILD_EXAMPLES=ON
-cmake --build Build/Formats --target DuneDataFormatsSettings
-Build/Formats/Examples/DuneDataFormatsSettings
-```
-
-[Settings.cpp](../../Examples/DataFormats/Settings.cpp) prints three configurations containing `Primary+S` and a TSV row whose ID is still `00123`. Pass a new directory name such as `Build/EditedSettings` to save the four files and reload the configurations. The example declines to overwrite an existing directory.
+## Configure DataFormats
 
 For an installed package, request `find_package(Dune 1.1 CONFIG REQUIRED COMPONENTS DataFormats)` and link `target_link_libraries(MyApp PRIVATE Dune::DataFormats)`. For embedding, set `DUNE_DATA_FORMATS=ON` before adding Dune. The module defaults to off and needs no parser packages. The [built-in codecs](../../CMake/DataFormats.cmake) can be disabled independently with advanced settings `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV`. The last controls both CSV and TSV. Check `SupportsDocument(format)` or `SupportsTables()` when consuming a custom build. Disabled formats return `ErrorCode::Unsupported`.
 

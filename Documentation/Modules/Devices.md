@@ -1,17 +1,10 @@
 # Monitor and synchronize capture devices
 
-[Audio](Audio.md#device-discovery-and-hotplug) and [Renderer](Camera.md) can enumerate and monitor their own devices without a Window event loop. The [synchronization example](../../Examples/Media/Sync.cpp) links both modules. No optional module needs another optional module.
+[Audio](Audio.md#device-discovery-and-hotplug) and [Renderer](Camera.md) can enumerate and monitor their own devices without a Window event loop. The [synchronization test](../../Tests/MediaSync.cpp) links both modules. No optional module needs another optional module.
 
 ## Watch a device list
 
-```sh
-cmake --preset all
-cmake --build --preset all --target DuneAudioDevices DuneRendererCameraDevices
-Build/Presets/all/Examples/DuneAudioDevices --watch
-Build/Presets/all/Examples/DuneRendererCameraDevices --watch
-```
-
-Run one inspector at a time and stop with Ctrl+C. Omit `--watch` for a single snapshot. The [audio inspector](../../Examples/Audio/Devices.cpp) shows input and output metadata, default status and reported formats. The [camera inspector](../../Examples/Renderer/CameraDevices.cpp) lists identifiers and labels. Append `--modes` for format probing. This can temporarily open a camera, request permission or fail while another program holds it.
+For a single list of camera names and IDs, run `DuneRendererWebcam --list` from the [renderer preset](Camera.md#show-live-video). In an application, refresh a monitor as shown below. Probing modes can temporarily open a camera, request permission or fail while another program holds it.
 
 ```cpp
 #include <iostream>
@@ -39,16 +32,10 @@ Use `DeviceLost` from the stream itself to stop reading or writing. A monitor do
 
 ## Match a video frame to audio
 
-```sh
-cmake --preset all
-cmake --build --preset all --target DuneMediaSync
-Build/Presets/all/Examples/DuneMediaSync
-```
+At 48 kHz, a 480-frame audio block lasts 10 ms. A video frame arriving at 12 ms lands 96 samples into the block starting at audio frame 480. The block skew is 2 ms.
 
-The default run uses only simulated timestamps. At 48 kHz, a 480-frame audio block lasts 10 ms. A video frame arriving at 12 ms lands 96 samples into the block starting at audio frame 480. The program reports a block skew of 2 ms.
-
-For a five-second **live** measurement with the default camera and microphone, add `--live`. Both permissions are required. The example keeps timestamp history in memory, discards captured content and prints matches and loss counts. No media file is written. On macOS supply both [camera](Camera.md#platform-setup-and-limits) and [microphone](Audio.md#audio-input) usage descriptions in applications that capture both.
+On macOS supply both [camera](Camera.md#platform-setup-and-limits) and [microphone](Audio.md#audio-input) usage descriptions in applications that capture both.
 
 [CaptureStamp](../Reference/Core/Time.md#capturestamp) uses the application’s monotonic `Clock`. A camera sample describes one video frame. An audio stamp describes the first frame copied by a successful nonempty read. Sequence numbers count frames within each stream. They cannot be compared directly across devices. A stamp with `estimated` set includes callback or dequeue timing uncertainty.
 
-The [matcher](../../Examples/Media/Timeline.hpp) retains up to 256 audio block descriptors, examines the latest start at or before each video timestamp and accepts only a position inside that block. It uses each block’s timestamp to limit accumulated clock drift. Skew here means video time minus the matched block start. It measures the position in that audio block, not acoustic or optical latency. A rate change, missing audio sequence or clock reset clears old audio. Missing video sequences and discontinuities flag a new match. Clear the timeline explicitly when replacing streams. The [tests](../../Tests/MediaSync.cpp) inject drift, jitter, gaps and restarts. This example does not encode video or correct hardware drift by resampling.
+The [matcher](../../Tests/Timeline.hpp) retains up to 256 audio block descriptors, examines the latest start at or before each video timestamp and accepts only a position inside that block. It uses each block’s timestamp to limit accumulated clock drift. Skew here means video time minus the matched block start. It measures the position in that audio block, not acoustic or optical latency. A rate change, missing audio sequence or clock reset clears old audio. Missing video sequences and discontinuities flag a new match. Clear the timeline explicitly when replacing streams. The [tests](../../Tests/MediaSync.cpp) inject drift, jitter, gaps and restarts. This example does not encode video or correct hardware drift by resampling.

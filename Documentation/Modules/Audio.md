@@ -44,7 +44,7 @@ int main() {
 }
 ```
 
-See [OfflineMix](../../Examples/Audio/OfflineMix.cpp) for editable environments, and [StreamPlayback](../../Examples/Audio/StreamPlayback.cpp) for bounded playback with device and file errors. Build the examples with `DUNE_BUILD_EXAMPLES=ON`. The streaming executable takes a file path.
+See the [mixer tests](../../Tests/Audio.cpp) for offline effects, refill and playback cases.
 
 ## Streamed voices
 
@@ -80,7 +80,7 @@ FirstBlock(dune::AudioStream file) {
 
 ### Background decoding
 
-Call `StartBackgroundDecoding()` on a streamed `Sound` between blocks. It starts one worker and reserves a second block as large as the original queue. For a default stream that makes 64 KiB of PCM plus thread and codec state. During playback keep calling `Refill()` on the control thread to poll the worker. A successful zero count means the block may still be pending. Use `ReadyFrames()` for a conservative estimate of **output** frames including interpolation lookahead, and `Playing()` or `TakeCompletion()` to distinguish starvation from EOF. The [player](../../Examples/Audio/StreamPlayback.cpp) uses this pattern.
+Call `StartBackgroundDecoding()` on a streamed `Sound` between blocks. It starts one worker and reserves a second block as large as the original queue. For a default stream that makes 64 KiB of PCM plus thread and codec state. During playback keep calling `Refill()` on the control thread to poll the worker. A successful zero count means the block may still be pending. Use `ReadyFrames()` for a conservative estimate of **output** frames including interpolation lookahead, and `Playing()` or `TakeCompletion()` to distinguish starvation from EOF.
 
 The worker owns the decoder while active. It reads at most 1,024 source frames per call, checks cancellation between calls and publishes one immutable block. A seek, loop edit or stop invalidates pending work. `UnderrunFrames()` counts voice starvation across the life of the sound. `StopBackgroundDecoding()` joins the worker and discards prefetched PCM, retaining the current playback cursor for the next synchronous refill. A large playback step that skips past an unknown compressed length still completes naturally after a worker switch. Explicit seeks remain subject to decoder validation. Shutdown, voice removal and bus destruction can wait for an in-progress codec operation. Keep them outside callbacks.
 
@@ -164,13 +164,12 @@ Some decoders accept truncated WAVE files by shortening playback. Dune checks ch
 
 Use [AudioInput](../../Include/Dune/Audio/Input.hpp) on one control thread. Opening starts capture and can prompt for permission. On macOS add `NSMicrophoneUsageDescription` to the application’s Info.plist and enable audio input if the application is sandboxed. Dune checks for a usage description before requesting access. Missing descriptions and permission timeouts return `InvalidState`. Denied or restricted access returns a `Platform` error.
 
-Use [Devices](../../Examples/Audio/Devices.cpp) to inspect the available inputs. The [recorder](../../Examples/Audio/Recorder.cpp) requires an explicit recording request. It captures five seconds of mono PCM and replaces the named WAVE file. Choose a new path and optionally supply the exact input ID from the inspector after the path.
+The [Recorder application](../../Examples/README.md#recorder) opens the default microphone only when you choose **Record 5 seconds**. Stop early or let capture finish, then choose **Save WAVE** to write the take. The application adds GUI and Renderer for its controls and waveform. Audio itself needs only Core.
 
 ```sh
-cmake --preset audio
-cmake --build --preset audio --target DuneAudioDevices DuneAudioRecorder
-Build/Presets/audio/Examples/DuneAudioDevices
-Build/Presets/audio/Examples/DuneAudioRecorder --record Build/Take.wav
+cmake --preset all
+cmake --build --preset all --target DuneAudioRecorder
+Build/Presets/all/Examples/DuneAudioRecorder
 ```
 
 The following function reads one block from an already opened input. It can handle any supported channel count. Poll again when no block is available.
@@ -207,13 +206,13 @@ bool Inspect(dune::AudioInput &input) {
 
 `AudioInputBlock::stamp` describes the first delivered frame on the [Core clock](../../Include/Dune/Core/Time.hpp). Ignore it when the frame count is zero. Add `dune::Seconds{ double(i) / input.SampleRate() }` to locate frame `i` within the block. The Core Audio adapter maps a valid host timestamp into this clock. When host time is missing or implausible, and on miniaudio, Dune estimates the first frame from arrival time minus the block duration. The `estimated` flag identifies that path. These estimates include scheduling and driver uncertainty.
 
-`sequence` counts frames since opening, including Dune queue losses and short positive sample-time gaps reported by Core Audio. `discontinuity` marks the first delivery, a gap or a clock reset. A large hardware time jump starts a new segment without guessing a gap count. Some hardware losses are invisible to the backend. Reset any audio/video matching state on a discontinuity or after reopening. [Sync](../../Examples/Media/Sync.cpp) combines independently linked Audio and Renderer streams on the same clock.
+`sequence` counts frames since opening, including Dune queue losses and short positive sample-time gaps reported by Core Audio. `discontinuity` marks the first delivery, a gap or a clock reset. A large hardware time jump starts a new segment without guessing a gap count. Some hardware losses are invisible to the backend. Reset any audio/video matching state on a discontinuity or after reopening. See [matching audio to video](Devices.md#match-a-video-frame-to-audio).
 
 ## Device discovery and hotplug
 
 Use `AudioInputDevices()` for capture and `AudioDevices()` for playback. Snapshots report an opaque `id`, device name, default status and any reported native rate and channel hints. A zero nominal rate or empty format list means the information is unavailable. Rate ranges and current channel counts are hints. Device access and configuration can still fail. Discovery and hardware probes can block and belong outside callbacks.
 
-Use `DuneAudioDevices --watch` to compare snapshots once per second without opening a capture stream. The [inspector](../../Examples/Audio/Devices.cpp) calls `AudioDeviceMonitor::Refresh()` and reports each connection, removal, change of default status and change in reported rates, channel capabilities or name. The first successful poll reports all endpoints as connected. Identical and reordered snapshots produce no changes. Input and output IDs are separate. A default switch can change two endpoints. A failed refresh preserves both previous snapshots. Borrow `Inputs()` and `Outputs()` until the next successful refresh. Changes between polls can be missed.
+Call `AudioDeviceMonitor::Refresh()` to detect each connection, removal, change of default status and change in reported rates, channel capabilities or name. The first successful poll reports all endpoints as connected. Identical and reordered snapshots produce no changes. Input and output IDs are separate. A default switch can change two endpoints. A failed refresh preserves both previous snapshots. Borrow `Inputs()` and `Outputs()` until the next successful refresh. Changes between polls can be missed.
 
 Set either `deviceId` or `device` in the input or output configuration. The latter requires a unique exact name. Each selector is limited to 65,536 bytes, with no embedded NUL. Explicit choices are pinned to the selected ID for `Reopen()`. Backend IDs can change or be reused, and a virtual endpoint can itself follow system routing. If the ID disappears, the request fails. Show the latest device list and let the user choose a replacement before calling `Reopen(config)`. Omit both selectors to resolve the current default at each open.
 

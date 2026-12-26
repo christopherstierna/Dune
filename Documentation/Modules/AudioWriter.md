@@ -4,16 +4,7 @@ Link `Dune::Audio` and include [`<Dune/Audio/Writer.hpp>`](../../Include/Dune/Au
 
 ## Save a clip
 
-Run the [offline export example](../../Examples/Audio/Export.cpp) to render an impulse with a delay, save one second of stereo audio and reopen it. Each command replaces its destination.
-
-```sh
-cmake --preset audio
-cmake --build --preset audio --target DuneAudioExport
-Build/Presets/audio/Examples/DuneAudioExport Build/Echo.wav
-Build/Presets/audio/Examples/DuneAudioExport Build/Echo.flac
-```
-
-Expect 48,000 frames at 48 kHz. The example chooses a format from the extension. The library uses the argument to `SaveAudio` or `SaveWav` regardless of the path suffix.
+Use `SaveAudio` or `SaveWav` to replace a file. The encoding comes from the arguments, independent of the path suffix.
 
 ```cpp
 #include <iostream>
@@ -73,4 +64,4 @@ Call `SupportsAudioEncoding(format)` before `SaveAudio(buffer, path, format)`. T
 
 ## Record five seconds
 
-Build `DuneAudioRecorder` in the audio preset. With no arguments the example prints usage and exits. Run `Build/Presets/audio/Examples/DuneAudioRecorder --record Build/Take.wav` only when ready to record. Optionally append an exact input ID from [DuneAudioDevices](../../Examples/Audio/Devices.cpp). The recorder opens the input first, writes mono 24-bit WAVE, reports gaps and counts dropped frames. It writes received samples consecutively without inserting silence for losses. A timeout can leave a shorter file. See [permission and device requirements](Audio.md#audio-input).
+Try [Recorder](../../Examples/README.md#recorder). The [control thread](../../Examples/Audio/Recorder.cpp) drains mono input into a bounded [take](../../Examples/Audio/Take.hpp). It reports capture gaps and saves received samples consecutively without inserting silence. Saving explicitly finalizes the 24-bit WAVE file. A timeout can leave a shorter take. See [permission and device requirements](Audio.md#audio-input).

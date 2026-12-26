@@ -1,3 +1,5 @@
+#include "Document.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -22,8 +24,21 @@ public:
       return;
     }
     while (const auto event = WaitEvent()) {
-      if (event.IsType<EventQuit>() || event.IsType<EventWindowCloseRequest>()) {
+      const auto *key = event.GetIf<EventKey>();
+      if (promptFailed && key && Shortcut{ Key::Escape, Modifier::Shift }.Matches(*key)) {
         break;
+      }
+      if (event.IsType<EventQuit>() || event.IsType<EventWindowCloseRequest>()) {
+        if (buffer.Text() == saved || SaveOrDiscard(true)) {
+          break;
+        }
+        continue;
+      }
+      if (key && Shortcut{ Key::S, Modifier::Primary }.Matches(*key)) {
+        if (SaveOrDiscard(false)) {
+          saved = buffer.Text();
+        }
+        continue;
       }
       if (auto focus = event.GetIf<EventFocus>()) {
         focused = focus->focused;
@@ -47,7 +62,33 @@ public:
   }
 
 private:
-  static constexpr std::string_view title = "Dune Editor   ·   Select, type, copy and undo";
+#ifdef __APPLE__
+  static constexpr std::string_view title = "Dune Editor   ·   Command+S to save a copy";
+#else
+  static constexpr std::string_view title = "Dune Editor   ·   Ctrl+S to save a copy";
+#endif
+
+  bool SaveOrDiscard(bool closing) {
+    dragging = false;
+    const DialogSelection<SaveDecision> decision =
+        closing ? SaveDiscardCancelDialog(window, { "Unsaved note", "Save changes before closing?" })
+                : DialogSelection<SaveDecision>{ SaveDecision::Save };
+    promptFailed = !decision;
+    const auto result = example::CanClose(buffer.Text(), decision, [&] {
+      FileDialogOptions options;
+      options.title = "Save note as";
+      options.suggestedName = "Note.txt";
+      return SaveFileDialog(window, options);
+    });
+    if (!result) {
+      std::cerr << result.error().Message() << '\n';
+      (void)window.SetTitle(promptFailed ? "Close prompt unavailable   ·   Shift+Escape to discard and exit"
+                                         : "Save failed   ·   Your note is still open");
+      return false;
+    }
+    (void)window.SetTitle(title);
+    return *result;
+  }
 
   TextCaret Caret() const {
     return { buffer.Selection().caret, upstream };
@@ -238,6 +279,8 @@ private:
     "The morning tide\n\nSelect across lines and type to replace.\nCafé  •  שלום  •  東京  •  🌊\n",
     { .bytes = 65536 }
   };
+  std::string saved{ buffer.Text() };
+  bool promptFailed{};
   TextInput input;
   std::optional<TextLayout> layout;
   std::optional<Texture> text;

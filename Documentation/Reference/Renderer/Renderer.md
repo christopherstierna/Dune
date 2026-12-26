@@ -1,6 +1,6 @@
 # Renderer · Dune Renderer
 
-[API index](../README.md) · [Renderer guide](../../Modules/Renderer.md) · [Renderer/Window example](../../../Examples/Renderer/Window.cpp)
+[API index](../README.md) · [Renderer guide](../../Modules/Renderer.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Renderer` and include [`<Dune/Renderer.hpp>`](../../../Include/Dune/Renderer.hpp). Keep each renderer and its resources together. Window presentation runs on the main thread. Offscreen software drawing needs no display. Frame coordinates use physical pixels.
 

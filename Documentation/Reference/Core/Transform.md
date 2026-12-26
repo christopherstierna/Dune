@@ -1,6 +1,6 @@
 # Transform · Dune Core
 
-[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Renderer/Window example](../../../Examples/Renderer/Window.cpp)
+[API index](../README.md) · [Values guide](../../Modules/Values.md) · [Applications](../../../Examples/README.md)
 
 Link `Dune::Core` and include [`<Dune/Core/Transform.hpp>`](../../../Include/Dune/Core/Transform.hpp). Values own their storage unless marked as views. Synchronize shared mutation. File and path operations are synchronous and need no display.
 
