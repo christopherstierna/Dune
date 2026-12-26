@@ -13,7 +13,7 @@ Handled Edited(std::expected<void, Error> status) {
   return true;
 }
 
-Handled Command(TextBuffer &buffer, const EventKey &key) {
+Handled EditCommand(TextBuffer &buffer, const EventKey &key) {
   if (Shortcut{ Key::A, Modifier::Primary }.Matches(key)) {
     return Edited(buffer.Select(0, buffer.Text().size()));
   }
@@ -116,6 +116,6 @@ std::expected<bool, Error> TextInput::Handle(TextBuffer &buffer, const Event &ev
       break;
     }
   }
-  return Command(buffer, *key);
+  return EditCommand(buffer, *key);
 }
 } // namespace dune

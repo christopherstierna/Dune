@@ -1,6 +1,7 @@
 #ifdef DUNE_X11_XINPUT2
 #include "LinuxContacts.hpp"
 #endif
+#include "Commands.hpp"
 #include "CursorImage.hpp"
 #include "KeyMapping.hpp"
 #include "LinuxInput.hpp"
@@ -407,6 +408,9 @@ public:
   }
 
   ~XPeer() override {
+#ifdef DUNE_WINDOW_GTK_X11
+    detail::CancelGtkPopup(*this);
+#endif
     DetachFamily();
 #ifdef DUNE_X11_XRANDR
     if (IsExclusiveFullscreen()) {
@@ -428,40 +432,45 @@ public:
     return X11Handle{ display, window, XVisualIDFromVisual(DefaultVisual(display, DefaultScreen(display))) };
   }
   WindowCapabilities Capabilities() const override {
-    return { .position = true,
-             .visibility = true,
-             .sizeLimits = resizable,
-             .opacity = Supports("_NET_WM_WINDOW_OPACITY"),
-             .alwaysOnTop = Supports("_NET_WM_STATE_ABOVE"),
-             .fullscreen = Supports("_NET_WM_STATE_FULLSCREEN"),
-             .cursor = true,
-             .attention = Supports("_NET_WM_STATE_DEMANDS_ATTENTION"),
-             .clipboard = true,
+    return {
+      .position = true,
+      .visibility = true,
+      .sizeLimits = resizable,
+      .opacity = Supports("_NET_WM_WINDOW_OPACITY"),
+      .alwaysOnTop = Supports("_NET_WM_STATE_ABOVE"),
+      .fullscreen = Supports("_NET_WM_STATE_FULLSCREEN"),
+      .cursor = true,
+      .attention = Supports("_NET_WM_STATE_DEMANDS_ATTENTION"),
+      .clipboard = true,
 #ifdef DUNE_X11_XRANDR
-             .monitors = connection->randrBase.has_value(),
+      .monitors = connection->randrBase.has_value(),
 #endif
-             .fileDrop = true,
+      .fileDrop = true,
 #ifdef DUNE_X11_XRENDER
-             .customCursor = connection->cursorFormat != nullptr,
+      .customCursor = connection->cursorFormat != nullptr,
 #endif
-             .relativeMouse = true,
+      .relativeMouse = true,
 #ifdef DUNE_X11_TOUCH
-             .touch = touch,
-             .pen = pen,
+      .touch = touch,
+      .pen = pen,
 #endif
-             .composition = composition.Supported(),
-             .icon = Supports("_NET_WM_ICON"),
-             .cursorConfinement = true,
-             .decorations = true,
+      .composition = composition.Supported(),
+      .icon = Supports("_NET_WM_ICON"),
+      .cursorConfinement = true,
+      .decorations = true,
 #ifdef DUNE_X11_XRANDR
-             .exclusiveFullscreen = connection->randrBase.has_value() && Supports("_NET_WM_STATE_FULLSCREEN"),
-             .placement = connection->randrBase.has_value(),
+      .exclusiveFullscreen = connection->randrBase.has_value() && Supports("_NET_WM_STATE_FULLSCREEN"),
+      .placement = connection->randrBase.has_value(),
 #endif
-             .aspectRatio = resizable,
-             .parent = true,
-             .minimizedState = true,
-             .hitTest = Supports("_NET_WM_MOVERESIZE"),
-             .textInputRect = context != nullptr };
+      .aspectRatio = resizable,
+      .parent = true,
+      .minimizedState = true,
+      .hitTest = Supports("_NET_WM_MOVERESIZE"),
+      .textInputRect = context != nullptr,
+#ifdef DUNE_WINDOW_GTK_X11
+      .contextMenu = detail::SupportsGtkPopup(*this),
+#endif
+    };
   }
   WindowState ObserveState() const override {
     ::Window focus{};
@@ -1291,8 +1300,13 @@ private:
         unsigned consumed{};
         XkbLookupKeySym(display, key.keycode, key.state, &consumed, &logical);
       }
-      Emit(EventKey{ key.keycode, static_cast<std::uint32_t>(symbol), KeyModifiers(key, symbol), down,
-                     down && input.Pressed(key.keycode), detail::XkbKey(logical), physical });
+      const EventKey transition{ key.keycode, static_cast<std::uint32_t>(symbol), KeyModifiers(key, symbol),
+                                 down,        down && input.Pressed(key.keycode), detail::XkbKey(logical),
+                                 physical };
+      if (DispatchShortcut(*this, transition)) {
+        return;
+      }
+      Emit(transition);
     }
     if (!down) {
       return;
@@ -1530,4 +1544,27 @@ detail::Status SetClipboardText(std::string_view text) {
   }
   return Connect()->transfers->Write(text);
 }
+
+namespace detail::clipboard {
+std::expected<Formats, Error> Discover() {
+  return Connect()->transfers->Discover();
+}
+Result Read(const ClipboardFormat &format) {
+  if (format.kind == Kind::Text) {
+    return ClipboardText();
+  }
+  auto data = Connect()->transfers->Read(&format);
+  if (!data) {
+    return std::unexpected(data.error());
+  }
+  return Decode(format.kind, std::move(*data));
+}
+Status Write(const ClipboardFormat &format, const ClipboardData &data) {
+  auto bytes = Encode(data);
+  if (!bytes) {
+    return std::unexpected(bytes.error());
+  }
+  return Connect()->transfers->Write(*bytes, &format);
+}
+} // namespace detail::clipboard
 } // namespace dune

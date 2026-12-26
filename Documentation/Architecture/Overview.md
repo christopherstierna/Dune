@@ -1,6 +1,6 @@
 # Architecture and invariants
 
-Dune 1.4.0 is a C++23 application framework. See the [source compatibility policy](../Development/CHANGELOG.md#compatibility). Only declarations under `Include/Dune` outside `detail` are public. Use the C++23 component targets. An arrow means "links publicly to".
+Dune 1.5.0 is a C++23 application framework. See the [source compatibility policy](../Development/CHANGELOG.md#compatibility). Only declarations under `Include/Dune` outside `detail` are public. Use the C++23 component targets. An arrow means "links publicly to".
 
 ```text
 Math (templates) ──→ Core ←── Audio
@@ -20,6 +20,8 @@ Renderer ─────────→ Window
 * SDK dependencies stay private. Prefer AppKit on macOS, Win32 on Windows, Xlib on X11 and xdg-shell on Wayland. Compositor-controlled features like absolute positioning require capability checks. Configure one window backend and the available renderer implementations at build time. [Renderer selection](../Decisions/Index.md#024--renderer-selection-and-discovery) happens once per instance. No public header should force a native include. Expose typed interop separately. No dependency may be installed automatically.
 
 [Text editing](../Decisions/Index.md#029--editing-and-layout) crosses the module boundaries through byte offsets. Window translates committed events into edits and keeps composition separate. Renderer maps logical selections to shaped pixel geometry. The application converts the caret to logical client units for the native candidate window. Both Core editing and [elapsed-time simulation](../Decisions/Index.md#030--elapsed-time-and-simulation) work without native peers.
+
+[Desktop integration](../Decisions/Index.md#036--desktop-commands-and-services) keeps document actions on the stable peer. [Menus and shortcuts](../../Source/Window/Commands.cpp) enqueue command IDs. [Tray icons](../../Source/Window/Tray.cpp), [appearance and notification services](../../Source/Window/Services.cpp) and [clipboard changes](../Modules/Clipboard.md) use the application queue. The final window releases desktop state.
 
 [Native dialogs](../Decisions/Index.md#035--modal-window-dialogs) live in Window and borrow a live owner on the window thread. The application owns the document, any progress worker and all subsequent file or print operations. The application can decline a close request and keep editing.
 

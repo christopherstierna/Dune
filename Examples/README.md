@@ -37,7 +37,24 @@ See the [application guide](../Documentation/README.md#recipes) for build comman
 | DuneInputPointerModes | [PointerModes](Input/PointerModes.cpp) | Press S to cycle cursor styles, R for relative input, C for confinement, D for decorations and O for opacity. Escape releases the pointer. Q exits. |
 | DuneInputGamepad | [Gamepad](Input/Gamepad.cpp) | Connect a gamepad, move the left stick and press the lower face button. Add `--vibrate` for a short pulse on supported devices. |
 
-### Native dialogs
+### Desktop integration
+
+Build these [Window-only](../Documentation/Modules/Window.md#desktop-integration) examples from the project root.
+
+```sh
+cmake --preset core
+cmake --build --preset core --target DuneWindowCommands DuneWindowServices DuneWindowClipboard DuneWindowTray
+Build/Presets/core/Examples/DuneWindowCommands
+```
+
+| Target | Source | Try it |
+| --- | --- | --- |
+| DuneWindowCommands | [Commands](Window/Commands.cpp) | Command+E or Ctrl+E edits one of two notes. Check Save with the keyboard, native bar and right click. F1 opens online help. Closing either window exits and discards unsaved changes. |
+| DuneWindowServices | [Services](Window/Services.cpp) | Inspect the system palette and vary the accent. P requests permission, N submits a sample notification. Use the [app bundle path](../Documentation/Modules/Services.md#try-the-example) on macOS. |
+| DuneWindowTray | [Tray](Window/Tray.cpp) | Hide with H on supported desktops, restore with the icon or its menu, then choose Quit. See [host requirements](../Documentation/Modules/Tray.md). |
+| DuneWindowClipboard | [Clipboard](Window/Clipboard.cpp) | Use a disposable clipboard. C replaces it with an image, V inspects formats and reads image dimensions. See [native representations](../Documentation/Modules/Clipboard.md#backend-details). |
+
+## Native dialogs
 
 Run [Dialogs](Window/Dialogs.cpp) in a desktop session with all optional modules off.
 

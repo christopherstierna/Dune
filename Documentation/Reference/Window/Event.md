@@ -47,6 +47,47 @@ Mouse buttons in portable order.
 
 `Left` · `Right` · `Middle` · `Back` · `Forward` · `Other`
 
+## CommandId
+
+```cpp
+using CommandId = std::uint64_t
+```
+
+Stable application-defined action identifier. Zero is reserved for menu structure.
+
+## EventCommand
+
+```cpp
+struct EventCommand
+```
+
+A command selected by shortcut, menu or explicit invocation. Window zero denotes application scope.
+
+| Member | Contract |
+| --- | --- |
+| `CommandId id` | Selected action. |
+
+## EventTrayClick
+
+```cpp
+struct EventTrayClick
+```
+
+A system tray or status item click, delivered at application scope.
+
+| Member | Contract |
+| --- | --- |
+| `std::uint64_t id` | Source TrayIcon::Id(). |
+| `MouseButton button` | Reported mouse button or Left for primary activation. |
+
+## EventClipboardChanged
+
+```cpp
+struct EventClipboardChanged
+```
+
+The system clipboard changed. Query formats again, content may have changed more than once.
+
 ## EventWindowCreated
 
 ```cpp
@@ -331,7 +372,7 @@ Self-contained event. Test for a payload before visiting the result of PollEvent
 
 | Member | Contract |
 | --- | --- |
-| `using Payload = std::variant<std::monostate, EventWindowCreated, EventWindowCloseRequest, EventQuit, EventWindowResized, EventWindowMoved, EventFocus, EventScaleChanged, EventMonitorsChanged, EventActivation, EventKey, EventText, EventComposition, EventMouseMoved, EventMouseButton, EventScroll, EventFilesDropped, EventGamepadConnection, EventGamepadButton, EventGamepadAxis, EventTouch, EventPen, EventWindowRedraw, EventWindowExposed, EventWindowMinimized, EventWindowRestored>` | One alternative per supported notification. Empty events hold std::monostate. |
+| `using Payload = std::variant<std::monostate, EventWindowCreated, EventWindowCloseRequest, EventQuit, EventWindowResized, EventWindowMoved, EventFocus, EventScaleChanged, EventMonitorsChanged, EventActivation, EventKey, EventText, EventComposition, EventMouseMoved, EventMouseButton, EventScroll, EventFilesDropped, EventGamepadConnection, EventGamepadButton, EventGamepadAxis, EventTouch, EventPen, EventWindowRedraw, EventWindowExposed, EventWindowMinimized, EventWindowRestored, EventCommand, EventTrayClick, EventClipboardChanged, EventAppearanceChanged, EventNotification>` | One alternative per supported notification. Empty events hold std::monostate. |
 | `Event() = default` | Empty event, as returned when no event is available. |
 | `Event(WindowId id, Payload payload)` | Record a payload and its originating window using a monotonic timestamp. |
 | `WindowId Window() const noexcept` | Source window or zero for process-wide notifications. |

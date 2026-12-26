@@ -1,5 +1,6 @@
 #include "Check.hpp"
 
+#include <array>
 #include <string_view>
 
 #include <Dune/Window.hpp>
@@ -40,6 +41,36 @@ void CALLBACK Respond(HWND owner, UINT, UINT_PTR timer, DWORD) {
   }
   const auto key = action == Action::Escape || action == Action::Mask ? VK_ESCAPE : VK_RETURN;
   CHECK(PostMessageW(focus, WM_KEYDOWN, key, 1));
+}
+
+void CheckCommands() {
+  using namespace dune;
+  Window owner{ "Commands", 400, 200 };
+  auto handle = std::get<Win32Handle>(owner.Handle()).window;
+  constexpr CommandId action = (CommandId{ 1 } << 40) + 1;
+  const std::array commands{ Command{ action, "Save & close", Shortcut{ Key::S } } };
+  RECT before{}, after{};
+  CHECK(GetClientRect(handle, &before));
+  CHECK(owner.SetCommands(commands) && owner.SetMenuBar({ { 0, "File", { { action } } } }));
+  CHECK(GetClientRect(handle, &after) && EqualRect(&before, &after));
+  auto popup = GetSubMenu(GetMenu(handle), 0);
+  CHECK(popup && GetMenuItemCount(popup) == 1);
+  const auto item = GetMenuItemID(popup, 0);
+  SendMessageW(handle, WM_COMMAND, item, 0);
+  CHECK(PostMessageW(handle, WM_KEYDOWN, 'S', 0x001f0001));
+  CHECK(PostMessageW(handle, WM_KEYDOWN, 'S', 0x401f0001));
+  CHECK(PostMessageW(handle, WM_KEYUP, 'S', static_cast<LPARAM>(0xc01f0001u)));
+  int delivered{};
+  while (auto event = PollEvent()) {
+    if (auto *command = event.GetIf<EventCommand>()) {
+      CHECK(command->id == action && event.Window() == owner.Id());
+      ++delivered;
+    }
+    CHECK(!event.IsType<EventText>());
+  }
+  CHECK(delivered == 2 && !owner.Input().Pressed(Key::S));
+  CHECK(owner.SetMenuBar({}) && !GetMenu(handle));
+  CHECK(GetClientRect(handle, &after) && EqualRect(&before, &after));
 }
 
 void CheckPrompts() {
@@ -96,6 +127,7 @@ void CheckPrompts() {
 } // namespace
 
 int main() {
+  CheckCommands();
   using namespace dune;
   Window first{ WindowConfig{ .title = "Win32 text test", .visible = false } };
   Window second{ WindowConfig{ .title = "Second text test", .visible = false, .opacity = .5f } };

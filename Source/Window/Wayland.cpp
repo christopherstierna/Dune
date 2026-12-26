@@ -4,6 +4,7 @@
 #elif defined(DUNE_WAYLAND_TABLET)
 #include "tablet-v2-client-protocol.h"
 #endif
+#include "Commands.hpp"
 #include "KeyMapping.hpp"
 #include "LinuxContacts.hpp"
 #include "LinuxInput.hpp"
@@ -1859,7 +1860,10 @@ void Connection::Key(ScanCode code, bool down, bool repeated, bool entering) {
     keyboardFocus->input.Apply(Event{ keyboardFocus->id, event });
     return;
   }
-  keyboardFocus->Emit(event);
+  const bool consumed = detail::DispatchShortcut(*keyboardFocus, event);
+  if (!consumed) {
+    keyboardFocus->Emit(event);
+  }
   if (!down) {
     if (code == repeating) {
       repeating = 0;
@@ -1873,6 +1877,9 @@ void Connection::Key(ScanCode code, bool down, bool repeated, bool entering) {
   if (!repeated && repeatPeriod.count() > 0 && xkb_keymap_key_repeats(xkb_state_get_keymap(state), key)) {
     repeating = code;
     nextRepeat = Clock::now() + repeatDelay;
+  }
+  if (consumed) {
+    return;
   }
 
 #ifdef DUNE_WAYLAND_TEXT_INPUT
@@ -2120,18 +2127,42 @@ std::expected<std::vector<Monitor>, Error> Monitors() {
   }
 }
 
+namespace {
+std::expected<std::string, Error> ReceiveClipboard(const ClipboardFormat *requested = nullptr,
+                                                   detail::clipboard::Formats *offered = nullptr) {
+  try {
+    auto connection = Connect();
+    return connection->transfers.Read(
+        connection->display.get(), [&](int wait, int fd) { connection->Dispatch(wait, fd); }, requested,
+        offered);
+  } catch (const std::runtime_error &error) {
+    return detail::PlatformError(error.what());
+  }
+}
+
+detail::Status PublishClipboard(std::string_view text, std::string type = {}) {
+  try {
+    auto connection = Connect();
+    const auto sent = connection->transfers.Publish(connection->dataManager.get(), text, std::move(type));
+    if (!sent) {
+      return sent;
+    }
+    if (wl_display_flush(connection->display.get()) < 0 && errno != EAGAIN) {
+      return detail::PlatformError("Wayland clipboard request could not be sent");
+    }
+    return {};
+  } catch (const std::runtime_error &error) {
+    return detail::PlatformError(error.what());
+  }
+}
+} // namespace
+
 std::expected<std::string, Error> ClipboardText() {
   if (!detail::IsWindowThread()) {
     return std::unexpected(
         Error{ ErrorCode::InvalidState, "Wayland clipboard requires the main thread and an open window" });
   }
-  try {
-    auto connection = Connect();
-    return connection->transfers.Read(connection->display.get(),
-                                      [&](int wait, int fd) { connection->Dispatch(wait, fd); });
-  } catch (const std::runtime_error &error) {
-    return detail::PlatformError(error.what());
-  }
+  return ReceiveClipboard();
 }
 
 detail::Status SetClipboardText(std::string_view text) {
@@ -2145,18 +2176,34 @@ detail::Status SetClipboardText(std::string_view text) {
     return std::unexpected(
         Error{ ErrorCode::InvalidState, "Wayland clipboard requires the main thread and an open window" });
   }
-  try {
-    auto connection = Connect();
-    const auto sent = connection->transfers.Publish(connection->dataManager.get(), text);
-    if (!sent) {
-      return sent;
-    }
-    if (wl_display_flush(connection->display.get()) < 0 && errno != EAGAIN) {
-      return detail::PlatformError("Wayland clipboard request could not be sent");
-    }
-    return {};
-  } catch (const std::runtime_error &error) {
-    return detail::PlatformError(error.what());
-  }
+  return PublishClipboard(text);
 }
+
+namespace detail::clipboard {
+std::expected<Formats, Error> Discover() {
+  Formats offered;
+  auto result = ReceiveClipboard(nullptr, &offered);
+  if (!result) {
+    return std::unexpected(result.error());
+  }
+  return offered;
+}
+Result Read(const ClipboardFormat &format) {
+  if (format.kind == Kind::Text) {
+    return ClipboardText();
+  }
+  auto data = ReceiveClipboard(&format);
+  if (!data) {
+    return std::unexpected(data.error());
+  }
+  return Decode(format.kind, std::move(*data));
+}
+Status Write(const ClipboardFormat &format, const ClipboardData &data) {
+  auto bytes = Encode(data);
+  if (!bytes) {
+    return std::unexpected(bytes.error());
+  }
+  return PublishClipboard(*bytes, Mime(format));
+}
+} // namespace detail::clipboard
 } // namespace dune

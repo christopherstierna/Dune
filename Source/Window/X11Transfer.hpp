@@ -1,7 +1,7 @@
 #pragma once
 
+#include "LinuxClipboard.hpp"
 #include "Peer.hpp"
-#include "Transfer.hpp"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -127,7 +127,7 @@ public:
            event.xproperty.atom == property;
   }
 
-  Result Advance(const XEvent &event, Atom incr) {
+  Result Advance(const XEvent &event, Atom incr, std::vector<Atom> *targets = nullptr) {
     if (event.type == SelectionNotify) {
       if (incremental) {
         return Result::Invalid;
@@ -141,7 +141,8 @@ public:
     }
 
     const auto remaining = MaxTransferBytes - bytes.size();
-    Property value{ display, window, property, static_cast<long>((remaining + 3) / 4), true };
+    Property value{ display, window, property, targets ? 256L : static_cast<long>((remaining + 3) / 4),
+                    true };
     if (!value.valid) {
       return Result::Invalid;
     }
@@ -160,6 +161,19 @@ public:
       // The announced size is a lower bound. Check each chunk independently.
       incremental = true;
       return Result::Waiting;
+    }
+    if (targets) {
+      if (value.type != XA_ATOM || value.format != 32 || value.count > 256 - targets->size()) {
+        return Result::Invalid;
+      }
+      if (value.count) {
+        const auto offered = value.Atoms(XA_ATOM);
+        targets->insert(targets->end(), offered.begin(), offered.end());
+        if (incremental) {
+          return Result::Waiting;
+        }
+      }
+      return Result::Complete;
     }
     if (value.type != target || value.format != 8) {
       return Result::Invalid;
@@ -216,9 +230,16 @@ public:
                     reinterpret_cast<const unsigned char *>(&version), 1);
   }
 
-  Status Write(std::string_view text) {
+  Status Write(std::string_view text, const ClipboardFormat *format = nullptr) {
+    Atom type = None;
+    if (format) {
+      type = XInternAtom(display, clipboard::Mime(*format).c_str(), False);
+      if (!type) {
+        return PlatformError("Cannot create X11 clipboard atom");
+      }
+    }
     auto next = std::make_shared<std::string>(text);
-    auto legacy = Latin1(next);
+    auto legacy = type ? nullptr : Latin1(next);
     const auto time = ServerTime();
     if (!time) {
       return PlatformError("Cannot obtain X11 clipboard timestamp");
@@ -230,15 +251,56 @@ public:
     acquired = time;
     contents = std::move(next);
     latin = std::move(legacy);
+    published = type;
+    EmitGlobal(EventClipboardChanged{});
     return {};
   }
 
-  std::expected<std::string, Error> Read() {
+  std::expected<clipboard::Formats, Error> Discover() {
+    std::vector<Atom> targets;
+    auto values = Read(nullptr, &targets);
+    if (!values) {
+      return std::unexpected(values.error());
+    }
+    clipboard::Formats offered;
+    ForeignRequests scope{ display };
+    for (Atom target : targets) {
+      if (target == XA_STRING) {
+        clipboard::Add(offered, { ClipboardKind::Text });
+      } else if (target) {
+        // A foreign TARGETS list can contain stale or invalid atoms.
+        std::unique_ptr<char, decltype(&XFree)> name{ XGetAtomName(display, target), XFree };
+        if (name) {
+          clipboard::AddMime(offered, name.get());
+        }
+      }
+    }
+    return offered;
+  }
+
+  std::expected<std::string, Error> Read(const ClipboardFormat *format = nullptr,
+                                         std::vector<Atom> *targets = nullptr) {
+    const Atom type = targets  ? atoms[Targets]
+                      : format ? XInternAtom(display, clipboard::Mime(*format).c_str(), True)
+                               : None;
+    if (format && !type) {
+      return Unsupported("Requested X11 clipboard type");
+    }
     const auto source = XGetSelectionOwner(display, atoms[Clipboard]);
     if (!source) {
+      if (targets) {
+        return std::string{};
+      }
       return PlatformError("No X11 clipboard owner");
     }
     if (source == owner && contents) {
+      if (targets) {
+        targets->push_back(published ? published : atoms[Utf8]);
+        return std::string{};
+      }
+      if (type != published) {
+        return Unsupported("Requested X11 clipboard type");
+      }
       return *contents;
     }
     const auto deadline = Clock::now() + std::chrono::seconds{ 1 };
@@ -246,7 +308,9 @@ public:
     if (!time) {
       return PlatformError("Cannot obtain X11 clipboard timestamp");
     }
-    for (Atom target : { atoms[Utf8], atoms[MimeUtf8], atoms[Plain], XA_STRING }) {
+    const std::array choices{ atoms[Utf8], atoms[MimeUtf8], atoms[Plain], XA_STRING };
+    const auto requested = type ? std::span<const Atom>(&type, 1) : std::span<const Atom>(choices);
+    for (Atom target : requested) {
       Conversion request{ display, atoms[Clipboard], target, atoms[Data], time };
       if (!request.window) {
         return PlatformError("Cannot create X11 clipboard requestor");
@@ -257,7 +321,7 @@ public:
         if (!Wait(request, event, deadline)) {
           return PlatformError("X11 clipboard transfer failed or timed out");
         }
-        result = request.Advance(event, atoms[Incr]);
+        result = request.Advance(event, atoms[Incr], targets);
       }
       if (result == Conversion::Result::Refused) {
         continue;
@@ -268,9 +332,12 @@ public:
       if (result != Conversion::Result::Complete) {
         return std::unexpected(Error{ ErrorCode::InvalidData, "Invalid X11 clipboard property" });
       }
+      if (type) {
+        return std::move(request.bytes);
+      }
       return Decode(std::move(request.bytes), target == XA_STRING);
     }
-    return Unsupported("Requested X11 clipboard text formats");
+    return Unsupported("Requested X11 clipboard formats");
   }
 
   // While awaiting a selection, keep the normal native event pump responsive
@@ -309,6 +376,7 @@ public:
       if (XGetSelectionOwner(display, atoms[Clipboard]) != owner) {
         contents.reset();
         latin.reset();
+        EmitGlobal(EventClipboardChanged{});
       }
       return true;
     }
@@ -590,17 +658,20 @@ private:
       }
     }
     if (target == atoms[Targets]) {
-      const std::array supported{ atoms[Targets],  atoms[Timestamp], atoms[Multiple], atoms[Utf8],
-                                  atoms[MimeUtf8], atoms[Plain],     atoms[Text],     XA_STRING };
-      WriteWords(window, property, XA_ATOM, std::span{ supported }.first(latin ? 8 : 7));
+      const std::array supported{ atoms[Targets],  atoms[Timestamp],
+                                  atoms[Multiple], published ? published : atoms[Utf8],
+                                  atoms[MimeUtf8], atoms[Plain],
+                                  atoms[Text],     XA_STRING };
+      WriteWords(window, property, XA_ATOM, std::span{ supported }.first(published ? 4 : latin ? 8 : 7));
     } else if (target == atoms[Timestamp]) {
       WriteWords(window, property, XA_INTEGER, { &acquired, 1 });
     } else {
       if (target == atoms[Text]) {
         target = atoms[Utf8];
       }
-      if (target != atoms[Utf8] && target != atoms[MimeUtf8] && target != atoms[Plain] &&
-          !(target == XA_STRING && latin)) {
+      if (published ? target != published
+                    : target != atoms[Utf8] && target != atoms[MimeUtf8] && target != atoms[Plain] &&
+                          !(target == XA_STRING && latin)) {
         return false;
       }
       const auto &bytes = target == XA_STRING ? latin : contents;
@@ -682,6 +753,7 @@ private:
   std::array<Atom, Count> atoms{};
   ::Window owner{};
   Time acquired{};
+  Atom published{};
   std::shared_ptr<const std::string> contents, latin;
   std::vector<Send> outgoing;
 

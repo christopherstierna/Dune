@@ -48,6 +48,7 @@ The `WaylandHandle` alternative borrows the display and surface. For Vulkan thes
 | Extended cursor styles | Theme lookup uses the first image of a matching name. Dune tries alternative names such as `openhand` for `grab` and `fleur` for `move`. Missing visible shapes return `Unsupported`. |
 | Touch | [Normalized contacts](Window.md#touch-on-linux) on the first seat when it advertises touch. Routing follows the surface at touch down. |
 | Gamepads | [Linux joystick input](Window.md#controller-input) when built with kernel joystick headers. |
+| [Document commands](Window.md#desktop-integration) | Shortcuts use the focused seat. Document bars and popups are unavailable. Tray menus require an independent StatusNotifier host. |
 | Clipboard and drops | [Seat data device](#clipboard-and-drops) when available. |
 | Unavailable | Initially hidden windows, visibility changes, global positioning, whole-window opacity, always-on-top, attention and exclusive mode switching. Inspect `Window::Capabilities()` and check request results. |
 
@@ -67,9 +68,9 @@ Compositor modifier updates refresh the focused window's `Input().Modifiers()` e
 
 The [transfer handler](../../Source/Window/WaylandTransfer.hpp) binds a [data device](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_data_device) on the first seat when the manager is available. The manager binds up to version 3. Seat or manager removal cancels transfers. This uses core Wayland without additional generated protocols.
 
-Clipboard reads require keyboard focus and synchronize with the compositor before choosing a plain-text offer. The one-second read deadline includes synchronization. A changed offer or focus loss can interrupt a read. Dispatch may queue unrelated window events during the request. Writes need a serial from a key or button event while focused. Focus changes invalidate that serial. A successful request means the selection was submitted. Compositor policy can still reject it.
+Clipboard reads require keyboard focus and synchronize with the compositor before choosing a matching [clipboard representation](../Modules/Clipboard.md#backend-details). The one-second read deadline includes synchronization. A changed offer or focus loss can interrupt a read. Dispatch may queue unrelated window events during the request. Writes need a serial from a key or button event while focused. Focus changes invalidate that serial. A successful request means the selection was submitted. Compositor policy can still reject it.
 
-The event loop polls nonblocking descriptors with the display and libdecor queues. Up to four outgoing pipe or socket writers keep their own immutable text snapshots. One incoming `text/uri-list` drop can be active. Version 3 requests copy explicitly and finishes only after an accepted transfer. Writers and incoming drops have five-second deadlines. Destroying a target cancels its pending drop. See [shared limits](Window.md#linux-clipboard-and-drops).
+The event loop polls nonblocking descriptors with the display and libdecor queues. Up to four outgoing pipe or socket writers keep their own immutable byte snapshots. One incoming `text/uri-list` drop can be active. Version 3 requests copy explicitly and finishes only after an accepted transfer. Writers and incoming drops have five-second deadlines. Destroying a target cancels its pending drop. See [shared limits](Window.md#linux-clipboard-and-drops).
 
 ## Output snapshots
 

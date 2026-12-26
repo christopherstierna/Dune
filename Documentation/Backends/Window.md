@@ -23,6 +23,14 @@ The table describes source implementations. It does not certify target runtime b
 | Monitor list and advertised modes | Yes | Yes | Optional RandR 1.3+ | wl_output, approximate bounds |
 | Exclusive mode | Core Graphics capture | CDS_FULLSCREEN | Single-output RandR + EWMH | Unavailable |
 | High DPI | Backing scale | Requires application DPI policy | Pixel coordinates | Fractional surface or integer output scale |
+| [Commands and shortcuts](#desktop-integration) | AppKit events | Win32 accelerators | XKB | xkbcommon |
+| [Menu bar](#desktop-integration) | Key window's NSMenu | Per-window HMENU | Unavailable | Unavailable |
+| [Context menu](#desktop-integration) | NSMenu popup | TrackPopupMenuEx | Optional GTK 3 with matching X11 display | Unavailable |
+| [System appearance](../Modules/Services.md#follow-system-appearance) | AppKit | DWM and system settings | Optional Settings portal, limited roles | Same as X11 |
+| [Notifications](../Modules/Services.md#send-an-export-notification) | UserNotifications, bundled app | Shell balloons | Optional freedesktop service | Same as X11 |
+| [Tray icons](../Modules/Tray.md#desktop-support) | NSStatusItem | Notification area | Optional StatusNotifier host | Same as X11 |
+| [Browser](../Modules/Commands.md#open-documentation) | NSWorkspace | ShellExecuteW | Optional GIO | Optional GIO |
+| [Clipboard data and changes](../Modules/Clipboard.md#backend-details) | Pasteboard, revision | System formats, listener | Selection targets, local changes and loss | Data offers, selection changes |
 | Clipboard text | Yes | Yes | CLIPBOARD selection | Data device, focus required |
 | Incoming file drops | Yes | Yes | Xdnd 3–5, local URIs | Data device, local URIs |
 | Text input | UTF-8 and basic pre-edit | UTF-8 and IMM32 pre-edit | XIM callbacks or basic fallback | xkbcommon and optional text-input-v3 |
@@ -44,6 +52,15 @@ The table describes source implementations. It does not certify target runtime b
 * [Win32.cpp](../../Source/Window/Win32.cpp) routes through the native window's user data. The application controls DPI awareness. Use a per-monitor-aware manifest. Without it, Windows can virtualize coordinates and the framebuffer size. An explicit `WindowConfig::opacity` selects a layered HWND and maps [0,1] to byte alpha by nearest rounding. This window class lacks the private device context used for OpenGL. The default class keeps CS_OWNDC and rejects opacity changes. Clipboard writes need an active owner. Multiple windows may each receive the same broadcast notification.
 * [X11.cpp](../../Source/Window/X11.cpp) shares an Xlib display across live windows. Configure a UTF-8 locale and input method in the host for full text input. X11 errors can be asynchronous. The current implementation does not replace the host's Xlib I/O error policy. EWMH behavior depends on the active window manager. [Window opacity](https://specifications.freedesktop.org/wm/latest/ar01s05.html) checks `_NET_SUPPORTED` for `_NET_WM_WINDOW_OPACITY`. The setter writes a 32-bit value and removes the property at full opacity. Blending depends on the compositor.
 * [Wayland.cpp](../../Source/Window/Wayland.cpp) associates a native surface with a libdecor frame. Consult [Wayland notes](Wayland.md) for protocol and compositing constraints. Do not assign a second surface role.
+
+## Desktop integration
+
+[Commands](../Modules/Commands.md) share one lookup order across native menus and keyboard shortcuts. The pump resolves matching keys before text conversion. The [example](../../Examples/Window/Commands.cpp) also works without menus. Report support for menu bars and popups separately in `WindowCapabilities`.
+
+* [AppKit](../../Source/Window/MacMenus.mm) swaps the application menu on key-window changes and restores the host menu when a Dune bar detaches. The application submenu receives About, Settings and Quit roles. Physical bindings can still work without a displayed key equivalent. Popups use the flipped client view in points.
+* [Win32](../../Source/Window/WindowsMenus.cpp) maps short native IDs to 64-bit actions. Measure the client rectangle in pixels around a bar change, including wrapped menu rows. The [message pump](../../Source/Window/Win32.cpp) calls `TranslateAcceleratorW` for the winning shortcut before normal translation. Menu selections use `WM_COMMAND`. Popups convert scaled client positions to screen pixels.
+* Dune owns Xlib and Wayland peers without a GTK widget hierarchy. Neither has a compatible embedded menu bar. An optional [GTK 3 popup](../../Source/Window/GtkMenus.cpp) borrows the XID on a matching X11 display. A build with GTK can report popup support before GTK starts. The call returns `Unsupported` if GTK cannot connect to that X server. Invoke it on button release to avoid a competing grab. Wayland has no foreign popup parent on the GTK connection. Tray menus are independent, rendered by compatible StatusNotifier hosts.
+* [Service discovery](../Modules/Services.md) is independent of menu support. Linux uses the existing optional GIO dependency for the Settings portal, freedesktop notifications, tray registration and browser launch. Each service can be missing at runtime. See [verification](../Development/Verification.md#desktop-integration) and the [1.5 evidence](../Development/Roadmap.md#15-desktop-application-integration).
 
 ## Native dialogs
 
@@ -122,7 +139,7 @@ Give `Window::SetTextInputRect` the caret in logical client coordinates, includi
 
 ## Linux clipboard and drops
 
-Both peers cap incoming and outgoing text and incoming URI lists at 4 MiB. The [URI parser](../../Source/Window/Transfer.hpp) accepts absolute `file:` paths with no authority, an empty authority or `localhost`. It handles CRLF and LF, decodes percent escapes once and preserves literal plus signs. It skips comments, remote locations, malformed escapes, raw spaces, query strings, fragments, encoded separators, controls, invalid UTF-8 and paths over 4,096 decoded bytes. More than 1,024 valid paths rejects the batch. No valid paths means no event. A successful drop requests copy only. No file is opened, moved or deleted.
+Both peers cap clipboard transfers and incoming URI lists at 4 MiB. [Additional MIME types](../Modules/Clipboard.md#backend-details) use the same delayed transfers and timeouts as text. The [URI parser](../../Source/Window/Transfer.hpp) accepts absolute `file:` paths with no authority, an empty authority or `localhost`. It handles CRLF and LF, decodes percent escapes once and preserves literal plus signs. It skips comments, remote locations, malformed escapes, raw spaces, query strings, fragments, encoded separators, controls, invalid UTF-8 and paths over 4,096 decoded bytes. More than 1,024 valid paths rejects the batch. No valid paths means no event. A successful drop requests copy only. No file is opened, moved or deleted.
 
 The [X11 selection handler](../../Source/Window/X11Transfer.hpp) uses a private window on the shared display. It owns `CLIPBOARD` until replaced or the final window closes. [ICCCM](https://www.x.org/releases/current/doc/xorg-docs/icccm/icccm.html) conversions support UTF-8, Latin-1 where representable, `TARGETS`, `TIMESTAMP`, bounded `MULTIPLE` and incremental sends and receives. Up to eight outgoing streams can be active, with a five-second inactivity timeout. Each `MULTIPLE` request accepts up to 32 pairs. Clipboard reads leave unrelated UI events queued. The one-second conversion deadline assumes a responsive X server. Synchronous Xlib calls can block on the server itself.
 

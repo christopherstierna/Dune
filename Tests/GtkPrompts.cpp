@@ -1,5 +1,6 @@
 #include "Check.hpp"
 
+#include <array>
 #include <gtk/gtk.h>
 #include <stdexcept>
 #include <string>
@@ -151,6 +152,46 @@ void Input(const dune::Window &owner) {
   CHECK(ColorDialog(owner, initial) == std::nullopt);
 }
 
+void ContextMenu(dune::Window &owner) {
+  using namespace dune;
+  if (!owner.Capabilities().contextMenu) {
+    return;
+  }
+  const std::array commands{ Command{ 7, "Open" } };
+  CHECK(owner.SetCommands(commands));
+  for (bool select : { false, true }) {
+    const auto timer = g_timeout_add(
+        50,
+        [](gpointer data) -> gboolean {
+          auto *menu = gtk_grab_get_current();
+          if (!GTK_IS_MENU(menu)) {
+            return G_SOURCE_CONTINUE;
+          }
+          if (*static_cast<bool *>(data)) {
+            auto *items = gtk_container_get_children(GTK_CONTAINER(menu));
+            CHECK(items && GTK_IS_MENU_ITEM(items->data));
+            gtk_menu_shell_activate_item(GTK_MENU_SHELL(menu), GTK_WIDGET(items->data), TRUE);
+            g_list_free(items);
+          } else {
+            gtk_menu_popdown(GTK_MENU(menu));
+          }
+          return G_SOURCE_CONTINUE;
+        },
+        &select);
+    auto result = owner.ShowContextMenu({ { 7 } }, { 80, 50 });
+    g_source_remove(timer);
+    CHECK(result);
+    int received{};
+    while (auto event = PollEvent()) {
+      if (auto *command = event.GetIf<EventCommand>()) {
+        CHECK(command->id == 7 && event.Window() == owner.Id());
+        ++received;
+      }
+    }
+    CHECK(received == (select ? 1 : 0));
+  }
+}
+
 void Progress(const dune::Window &owner) {
   using namespace dune;
   const MessageOptions prompt{ "Testing", "Progress" };
@@ -182,6 +223,7 @@ int main() try {
     return 77;
   }
   const auto id = owner.Id();
+  ContextMenu(owner);
   Decisions(owner);
   Input(owner);
   Progress(owner);

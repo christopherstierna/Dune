@@ -57,6 +57,8 @@ Optional controls supported by a backend. The window manager may reject a reques
 | `bool minimizedState = false` | Can observe minimization. |
 | `bool hitTest = false` | Custom client regions can initiate interactive moves and resizes. |
 | `bool textInputRect = false` | Can supply a caret rectangle to the native input method. |
+| `bool menuBar = false` | Native window or application menu bars. |
+| `bool contextMenu = false` | Native popups at a client point. |
 
 ## WindowState
 
@@ -230,6 +232,10 @@ Unique native window owner. Construct, access, move and destroy on the applicati
 | `Size2u FramebufferSize() const` | Current drawable area in physical pixels. |
 | `float ContentScale() const` | Backing scale factor. |
 | `const InputState &Input() const` | Last dispatched input snapshot, borrowed until destruction. |
+| `std::expected<void, Error> SetCommands(std::span<const Command> commands)` | Replace up to 512 local actions. Local IDs shadow application IDs, even when disabled. Installed bar items must still resolve. Use an empty list to clear bindings. |
+| `std::expected<void, Error> InvokeCommand(CommandId command)` | Enqueue an enabled local or application action. Unknown IDs return InvalidArgument, disabled commands return InvalidState. No application callback runs inline. |
+| `std::expected<void, Error> SetMenuBar(const Menu &menu)` | Copy a native bar with only submenus at the top level. An empty menu detaches it. |
+| `std::expected<void, Error> ShowContextMenu(const Menu &menu, Point2f position)` | Track a nonempty native popup at a logical client point. Dismissal succeeds without a command. Native events can run while tracking. Keep the owner alive until return. |
 | `void RequestRedraw()` | Schedule an EventWindowRedraw on the main thread. Repeated requests for this ID coalesce until the event is delivered or the window closes. |
 | `std::expected<void, Error> SetTitle(std::string_view title)` | Update the title using UTF-8 without embedded NUL. |
 | `std::expected<void, Error> SetIcon(std::span<const Color> pixels, Size2u size)` | Copy a top-down, tightly packed straight RGBA icon. Each axis is 1–256 pixels. The desktop decides where to display it. Returns ErrorCode::Unsupported when per-window icons are unavailable. Does not change the application icon. |

@@ -1,4 +1,4 @@
-# Build an app with Dune 1.4.0
+# Build an app with Dune 1.5.0
 
 [First frame](#draw-your-first-frame) · [Recipes](#recipes) · [API by name](Reference/README.md) · [Examples](../Examples/README.md) · [Platform support](Development/Roadmap.md#native-evidence)
 
@@ -21,7 +21,7 @@ add_executable(FirstFrame Main.cpp)
 target_link_libraries(FirstFrame PRIVATE Dune::Renderer)
 ```
 
-With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.4 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
+With a prebuilt package, replace the `set` and `add_subdirectory` lines with `find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Renderer)`. See [installation and linking](Guides/Build.md#application-integration).
 
 ### Open a window and draw
 
@@ -88,6 +88,8 @@ On Windows run `Build\FirstFrame.exe`. Use `--once` to present the first frame a
 4. For continuous motion, drain [PollEvent](Reference/Window/Event.md#pollevent) before drawing, as in [The Crossing](../Examples/Renderer/Showcase.cpp). For paced animation, use [WaitEventUntil](Reference/Window/Event.md#waiteventuntil) with a steady deadline. A worker can [wake the main thread](Modules/EventLoop.md#wait-for-input-or-a-deadline).
 
 ## Recipes
+
+Build [two document windows with shared commands](Modules/Commands.md), [watch appearance and send notifications](Modules/Services.md), [restore a window from the tray](Modules/Tray.md) or [paste an image](Modules/Clipboard.md). The [desktop examples](../Examples/README.md#desktop-integration) use only Core and Window.
 
 Run these from the **Dune checkout**. Each row links to a complete program. Choose its preset and executable in the three commands below. The `all` preset also builds every recipe when all [prerequisites](Guides/Build.md#prerequisites) are available.
 

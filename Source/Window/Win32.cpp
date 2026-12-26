@@ -11,11 +11,12 @@
 #define _WIN32_WINNT 0x0A00
 #endif
 
+#include "Commands.hpp"
 #include "CursorImage.hpp"
 #include "KeyMapping.hpp"
 #include "Peer.hpp"
-#include "Pixels.hpp"
 #include "Win32Contacts.hpp"
+#include "WindowsImage.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -177,55 +178,6 @@ Flags<Modifier> Modifiers() {
   return result;
 }
 
-// Window validates dimensions and pixel count before reaching the peer.
-// A hotspot selects a cursor. Icons and cursors both copy the two bitmaps.
-HICON CreateWindowImage(std::span<const Color> pixels, Size2u size, std::optional<Point2u> hotspot) {
-  using Bitmap = std::unique_ptr<std::remove_pointer_t<HBITMAP>, decltype(&DeleteObject)>;
-  BITMAPINFO info{};
-  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  info.bmiHeader.biWidth = static_cast<LONG>(size.x);
-  info.bmiHeader.biHeight = -static_cast<LONG>(size.y);
-  info.bmiHeader.biPlanes = 1;
-  info.bmiHeader.biBitCount = 32;
-  info.bmiHeader.biCompression = BI_RGB;
-
-  void *bits{};
-  Bitmap color{ CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0), DeleteObject };
-  if (!color || !bits) {
-    return nullptr;
-  }
-
-  // The DIB is top-down premultiplied BGRA. CreateBitmap expects WORD-aligned
-  // monochrome rows. Preserve transparency even when all alpha bytes are zero.
-  const unsigned stride = ((size.x + 15) / 16) * 2;
-  std::vector<std::uint8_t> maskBits(stride * size.y);
-  auto *output = static_cast<std::uint32_t *>(bits);
-  for (unsigned y = 0; y < size.y; ++y) {
-    for (unsigned x = 0; x < size.x; ++x) {
-      const auto pixel = pixels[y * size.x + x];
-      output[y * size.x + x] = detail::PremultipliedArgb(pixel);
-      if (!pixel.a) {
-        maskBits[y * stride + x / 8] |= static_cast<std::uint8_t>(0x80u >> (x % 8));
-      }
-    }
-  }
-  Bitmap mask{ CreateBitmap(static_cast<int>(size.x), static_cast<int>(size.y), 1, 1, maskBits.data()),
-               DeleteObject };
-  if (!mask) {
-    return nullptr;
-  }
-
-  ICONINFO image{};
-  image.fIcon = hotspot ? FALSE : TRUE;
-  if (hotspot) {
-    image.xHotspot = hotspot->x;
-    image.yHotspot = hotspot->y;
-  }
-  image.hbmMask = mask.get();
-  image.hbmColor = color.get();
-  return CreateIconIndirect(&image);
-}
-
 // Win32 may enter the procedure from a synchronous API call as well as from
 // DispatchMessage. Preserve the first failure until control returns to C++.
 thread_local std::exception_ptr dispatchError;
@@ -319,6 +271,7 @@ public:
         throw std::runtime_error("Unable to initialize Win32 client area");
       }
       DragAcceptFiles(handle, TRUE);
+      AddClipboardFormatListener(handle);
       if (config.opacity) {
         if (auto result = SetOpacity(*config.opacity); !result) {
           throw std::runtime_error(result.error().Message());
@@ -335,6 +288,7 @@ public:
   }
 
   ~WinPeer() override {
+    DetachMenus(*this);
     DetachFamily();
     Destroy();
   }
@@ -367,7 +321,9 @@ public:
              .parent = true,
              .minimizedState = true,
              .hitTest = true,
-             .textInputRect = true };
+             .textInputRect = true,
+             .menuBar = true,
+             .contextMenu = true };
   }
   WindowState ObserveState() const override {
     return { GetFocus() == handle, IsWindowVisible(handle) != FALSE, IsIconic(handle) != FALSE,
@@ -421,7 +377,7 @@ public:
     return {};
   }
   detail::Status SetIcon(std::span<const Color> pixels, Size2u size) override {
-    const auto next = pixels.empty() ? nullptr : CreateWindowImage(pixels, size, std::nullopt);
+    const auto next = pixels.empty() ? nullptr : detail::CreateWindowImage(pixels, size, std::nullopt);
     if (!pixels.empty() && !next) {
       return detail::PlatformError("Could not create the Win32 window icon");
     }
@@ -678,7 +634,7 @@ public:
     return {};
   }
   detail::Status SetCustomCursor(std::span<const Color> pixels, Size2u size, Point2u hotspot) override {
-    const auto next = CreateWindowImage(pixels, size, hotspot);
+    const auto next = detail::CreateWindowImage(pixels, size, hotspot);
     if (!next) {
       return detail::PlatformError("Could not create the Win32 cursor");
     }
@@ -720,8 +676,69 @@ public:
     return {};
   }
 
+  static EventKey Transition(UINT message, WPARAM wParam, LPARAM lParam) {
+    const bool pressed = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+    const auto scan = static_cast<ScanCode>((lParam >> 16) & 0x1ff);
+    const auto code = static_cast<std::uint32_t>(wParam);
+    const auto physical = code == VK_PAUSE ? PhysicalKey::Pause : detail::WindowsPosition(scan);
+    return { scan,
+             code,
+             Modifiers(),
+             pressed,
+             pressed && static_cast<bool>(lParam & (1L << 30)),
+             LogicalKey(code, physical),
+             physical };
+  }
+
+  // Resolve the logical/physical conflict first. Only the winning binding can
+  // participate in native acceleration, including after a keyboard layout change.
+  static bool Accelerate(detail::WindowPeer &owner, CommandId command, void *native) {
+    auto &self = static_cast<WinPeer &>(owner);
+    auto *message = static_cast<MSG *>(native);
+    const auto mods = Modifiers();
+    BYTE flags = FVIRTKEY | FNOINVERT;
+    if (mods.Contains(Modifier::Shift)) {
+      flags |= FSHIFT;
+    }
+    if (mods.Contains(Modifier::Control)) {
+      flags |= FCONTROL;
+    }
+    if (mods.Contains(Modifier::Alt)) {
+      flags |= FALT;
+    }
+    ACCEL entry{ flags, static_cast<WORD>(message->wParam), AcceleratorId };
+    auto table = CreateAcceleratorTableW(&entry, 1);
+    if (!table) {
+      return false;
+    }
+    self.accelerating = command;
+    const bool handled = TranslateAcceleratorW(self.handle, table, message) != 0;
+    self.accelerating = 0;
+    DestroyAcceleratorTable(table);
+    return handled;
+  }
+
   LRESULT Dispatch(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_COMMAND:
+      if (!lParam && HIWORD(wParam) == 1 && LOWORD(wParam) == AcceleratorId && accelerating) {
+        (void)detail::InvokeCommand(this, std::exchange(accelerating, 0));
+        return 0;
+      }
+      if (!lParam && !HIWORD(wParam) && detail::MenuSelection(*this, LOWORD(wParam))) {
+        return 0;
+      }
+      break;
+    case WM_CLIPBOARDUPDATE: {
+      // Every live HWND listens. Queue one application event per observed revision.
+      static DWORD previous{};
+      const auto current = GetClipboardSequenceNumber();
+      if (!current || previous != current) {
+        previous = current;
+        detail::EmitGlobal(EventClipboardChanged{});
+      }
+      return 0;
+    }
     case WM_CLOSE:
       Emit(EventWindowCloseRequest{});
       return 0;
@@ -895,12 +912,7 @@ public:
     case WM_KEYUP:
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP: {
-      const bool pressed = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-      const auto scan = static_cast<ScanCode>((lParam >> 16) & 0x1ff);
-      const auto code = static_cast<std::uint32_t>(wParam);
-      const auto physical = code == VK_PAUSE ? PhysicalKey::Pause : detail::WindowsPosition(scan);
-      Emit(EventKey{ scan, code, Modifiers(), pressed, pressed && static_cast<bool>(lParam & (1L << 30)),
-                     LogicalKey(code, physical), physical });
+      Emit(Transition(message, wParam, lParam));
       break;
     }
     case WM_IME_SETCONTEXT:
@@ -1336,6 +1348,7 @@ private:
     if (customCursor && GetCursor() == customCursor.get()) {
       ::SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     }
+    RemoveClipboardFormatListener(handle);
     DestroyWindow(handle);
   }
 
@@ -1348,7 +1361,8 @@ private:
     const auto height = MulDiv(static_cast<int>(size.y), static_cast<int>(dpi), 96);
     RECT result{ 0, 0, width, height };
     if (width <= 0 || height <= 0 ||
-        !AdjustWindowRectExForDpi(&result, fullscreen ? WS_POPUP : style, FALSE, 0, dpi)) {
+        !AdjustWindowRectExForDpi(&result, fullscreen ? WS_POPUP : style, GetMenu(handle) != nullptr, 0,
+                                  dpi)) {
       return std::nullopt;
     }
     return result;
@@ -1392,6 +1406,8 @@ private:
   WINDOWPLACEMENT placement{ sizeof(WINDOWPLACEMENT) };
   std::optional<Rectf> textCaret;
   wchar_t highSurrogate{};
+  static constexpr WORD AcceleratorId = 0x7fff;
+  CommandId accelerating{};
   bool composing{};
   bool fullscreen{};
   bool changingMode{};
@@ -1507,6 +1523,20 @@ void detail::Pump(bool block, Clock::time_point deadline) {
     if (message.message == WM_QUIT) {
       EmitGlobal(EventQuit{});
       return;
+    }
+    if ((message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) && message.hwnd &&
+        message.wParam != VK_PROCESSKEY && message.wParam != VK_PACKET &&
+        GetClassLongPtrW(message.hwnd, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(WindowProcedure)) {
+      auto *peer = reinterpret_cast<WinPeer *>(GetWindowLongPtrW(message.hwnd, GWLP_USERDATA));
+      if (peer &&
+          DispatchShortcut(*peer, WinPeer::Transition(message.message, message.wParam, message.lParam),
+                           WinPeer::Accelerate, &message)) {
+        CheckDispatch();
+        if (Pending()) {
+          break;
+        }
+        continue;
+      }
     }
     TranslateMessage(&message);
     DispatchMessageW(&message);

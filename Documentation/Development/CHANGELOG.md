@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 · 2026-12-26
+
+All eight [desktop integration items](Roadmap.md#15-desktop-application-integration) live in `Dune::Window`. Run the [examples](../../Examples/README.md#desktop-integration) with optional modules disabled.
+
+* Register [document and application commands](../Modules/Commands.md). Share shortcuts, labels, enabled state and check marks across native bars and context menus. Launch an absolute HTTP or HTTPS link through the desktop.
+* Read [system colors and accessibility preferences](../Modules/Services.md), follow changes and explicitly request notification permission where available. Restore a hidden window from a [tray or status icon](../Modules/Tray.md).
+* Discover [clipboard representations](../Modules/Clipboard.md), exchange images, file lists, HTML, rich text and custom bytes, and observe clipboard changes. Existing text functions retain their signatures.
+
+### Upgrading from 1.4
+
+Rebuild clients and libraries together. Update exhaustive event visitors for `EventCommand`, `EventTrayClick`, `EventClipboardChanged`, `EventAppearanceChanged` and `EventNotification`. Update structured bindings of `WindowCapabilities` for the appended `menuBar` and `contextMenu` fields. Registered shortcuts consume matching key presses. Remove duplicate manual handlers when adopting commands. Bundle macOS applications for notification access. Check [service requirements](../Backends/Window.md#desktop-integration) and handle unavailable operations independently.
+
 ## 1.4.0 · 2026-12-26
 
 [Roadmap item 1.4.2](Roadmap.md#14-native-dialogs) adds [12 native dialogs](../Modules/Window.md#native-dialogs) to `Dune::Window`. Run the [unsaved note example](../../Examples/README.md#native-dialogs) with every optional module off.

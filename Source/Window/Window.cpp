@@ -1,4 +1,6 @@
-#include "Peer.hpp"
+#include "Commands.hpp"
+#include "Services.hpp"
+#include "Tray.hpp"
 #ifdef DUNE_WINDOW_GAMEPADS
 #include "GamepadEvents.hpp"
 #endif
@@ -29,6 +31,13 @@ Application &App() {
   return app;
 }
 
+void PumpDesktop(bool block, Clock::time_point deadline) {
+  if (detail::PumpTray()) {
+    deadline = std::min(deadline, Clock::now() + std::chrono::milliseconds{ 40 });
+  }
+  detail::Pump(block, detail::PumpServices(deadline));
+}
+
 enum class Mode { Poll, Block, Timed };
 
 EventWaitResult Next(Mode mode, Clock::time_point deadline = Clock::time_point::max()) {
@@ -46,17 +55,17 @@ EventWaitResult Next(Mode mode, Clock::time_point deadline = Clock::time_point::
       if (event.IsType<EventWindowRedraw>()) {
         // A handler may schedule another redraw on every frame. Keep
         // advancing native input even when the FIFO never runs dry.
-        detail::Pump(false, deadline);
+        PumpDesktop(false, deadline);
       }
       return { WaitStatus::Event, std::move(event) };
     }
     if (mode == Mode::Poll) {
-      detail::Pump(false, deadline);
+      PumpDesktop(false, deadline);
       if (app.queue.empty()) {
         return { WaitStatus::Timeout, {} };
       }
     } else if (mode == Mode::Block) {
-      detail::Pump(true, deadline);
+      PumpDesktop(true, deadline);
     } else {
       auto ready = WakeState::Ready;
       if (!wake.compare_exchange_strong(ready, WakeState::Waiting)) {
@@ -72,7 +81,7 @@ EventWaitResult Next(Mode mode, Clock::time_point deadline = Clock::time_point::
       if (Clock::now() >= deadline) {
         return { WaitStatus::Timeout, {} };
       }
-      detail::Pump(true, deadline);
+      PumpDesktop(true, deadline);
     }
   }
 }
@@ -116,6 +125,9 @@ WindowPeer::~WindowPeer() {
   auto &app = App();
   if (--app.windows == 0) {
     wake.store(WakeState::Inactive);
+    ReleaseTrayIcons();
+    ReleaseServices();
+    ReleaseCommands();
     windowThread = false;
     app.queue.clear();
 #ifdef DUNE_WINDOW_GAMEPADS
@@ -127,6 +139,11 @@ WindowPeer::~WindowPeer() {
 }
 
 void WindowPeer::Emit(Event::Payload payload) {
+  if (const auto *composition = std::get_if<EventComposition>(&payload)) {
+    preediting = !composition->text.empty();
+  } else if (const auto *focus = std::get_if<EventFocus>(&payload); focus && !focus->focused) {
+    preediting = false;
+  }
   Event event{ id, std::move(payload) };
   input.Apply(event);
   App().queue.push_back(std::move(event));
@@ -136,6 +153,13 @@ void EmitGlobal(Event::Payload payload) {
   if (App().windows) {
     App().queue.emplace_back(0, std::move(payload));
   }
+}
+
+void DiscardTrayClicks(std::uint64_t id) {
+  std::erase_if(App().queue, [id](const Event &event) {
+    const auto *click = event.GetIf<EventTrayClick>();
+    return click && click->id == id;
+  });
 }
 
 bool HasWindows() {

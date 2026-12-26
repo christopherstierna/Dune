@@ -1,5 +1,7 @@
+#include "Commands.hpp"
 #include "CursorImage.hpp"
 #include "KeyMapping.hpp"
+#include "MacImage.hpp"
 #include "Peer.hpp"
 #include "Pointer.hpp"
 
@@ -7,7 +9,6 @@
 #import <CoreGraphics/CoreGraphics.h>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <stdexcept>
 
 using namespace dune;
@@ -83,6 +84,8 @@ EventKey KeyboardEvent(NSEvent *event, bool pressed) {
            detail::AppleKey(physical, symbol),
            physical };
 }
+
+NSInteger clipboardRevision{};
 
 NSEvent *WakeMessage() {
   static NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -238,11 +241,15 @@ NSEvent *WakeMessage() {
   [self windowDidResize:notification];
 }
 - (void)windowDidBecomeKey:(NSNotification *)notification {
+  if (self.peer) {
+    detail::FocusBar(*self.peer, true);
+  }
   [self emit:EventFocus{ true }];
 }
 - (void)windowDidResignKey:(NSNotification *)notification {
   self.frameAction = HitTest::Client;
   if (self.peer) {
+    detail::FocusBar(*self.peer, false);
     (void)self.peer->SetRelativeMouse(false);
     (void)self.peer->SetCursorConfined(false);
     if (self.peer->IsExclusiveFullscreen()) {
@@ -254,7 +261,11 @@ NSEvent *WakeMessage() {
 }
 
 - (void)keyDown:(NSEvent *)event {
-  [self emit:KeyboardEvent(event, true)];
+  const auto key = KeyboardEvent(event, true);
+  if (self.peer && detail::DispatchShortcut(*self.peer, key)) {
+    return;
+  }
+  [self emit:key];
   if ((event.modifierFlags & NSEventModifierFlagCommand) &&
       [event.charactersIgnoringModifiers isEqualToString:@"q"]) {
     detail::EmitGlobal(EventQuit{});
@@ -617,6 +628,7 @@ public:
 
   ~AppKitPeer() override {
     @autoreleasepool {
+      DetachMenus(*this);
       DetachFamily();
       if (mouseOwner == this) {
         if (view.relative) {
@@ -661,7 +673,9 @@ public:
              .parent = true,
              .minimizedState = true,
              .hitTest = true,
-             .textInputRect = true };
+             .textInputRect = true,
+             .menuBar = true,
+             .contextMenu = true };
   }
   detail::Status SetTextInputRect(Rectf caret) override {
     view.candidate = NSMakeRect(caret.x, caret.y, caret.width, caret.height);
@@ -910,25 +924,10 @@ public:
   }
   detail::Status SetCustomCursor(std::span<const Color> pixels, Size2u size, Point2u hotspot) override {
     @autoreleasepool {
-      static_assert(sizeof(Color) == 4);
-      NSBitmapImageRep *bitmap =
-          [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
-                                                  pixelsWide:size.x
-                                                  pixelsHigh:size.y
-                                               bitsPerSample:8
-                                             samplesPerPixel:4
-                                                    hasAlpha:YES
-                                                    isPlanar:NO
-                                              colorSpaceName:NSDeviceRGBColorSpace
-                                                bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
-                                                 bytesPerRow:size.x * 4
-                                                bitsPerPixel:32];
-      if (!bitmap.bitmapData) {
+      NSImage *image = detail::MacImage(pixels, size);
+      if (!image) {
         return detail::PlatformError("Custom cursor allocation failed");
       }
-      std::memcpy(bitmap.bitmapData, pixels.data(), pixels.size_bytes());
-      NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(size.x, size.y)];
-      [image addRepresentation:bitmap];
       NSCursor *cursor = [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(hotspot.x, hotspot.y)];
       if (!cursor) {
         return detail::PlatformError("AppKit could not create the cursor");
@@ -1047,6 +1046,9 @@ std::unique_ptr<detail::WindowPeer> detail::CreatePeer(const WindowConfig &confi
 }
 
 void detail::PrepareWake() {
+  if (!HasWindows()) {
+    clipboardRevision = NSPasteboard.generalPasteboard.changeCount;
+  }
   // Construct once on the main thread. The worker only posts the immutable event.
   if (!WakeMessage()) {
     throw std::runtime_error("Could not allocate the AppKit wake event");
@@ -1064,6 +1066,11 @@ void detail::SignalWake() noexcept {
 void detail::Pump(bool block, Clock::time_point until) {
   @autoreleasepool {
     RequireMainThread();
+    const auto revision = NSPasteboard.generalPasteboard.changeCount;
+    if (revision != clipboardRevision) {
+      clipboardRevision = revision;
+      EmitGlobal(EventClipboardChanged{});
+    }
     const bool controllers = SampleGamepads();
     const bool confining = AppKitPeer::CheckConfinement();
     // A stream of controller changes must still let the native window queue advance.
@@ -1083,7 +1090,32 @@ void detail::Pump(bool block, Clock::time_point until) {
       if (!event || event == WakeMessage()) {
         break;
       }
-      [NSApp sendEvent:event];
+      // Resolve before AppKit tries a menu equivalent. Command-modified releases
+      // can otherwise be swallowed by NSApplication, leaving held keys behind.
+      bool consumed = false;
+      if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
+          [event.window.contentView isKindOfClass:DuneView.class]) {
+        auto *view = (DuneView *)event.window.contentView;
+        if (view.peer && event.window.firstResponder == view) {
+          if (event.type == NSEventTypeKeyDown) {
+            if (view.hasMarkedText && view.peer->nativeBar) {
+              // NSApplication tries the bar's key equivalents before the first
+              // responder. Keep the active input session in charge of this press.
+              [view keyDown:event];
+              consumed = true;
+            } else {
+              consumed = DispatchShortcut(*view.peer, KeyboardEvent(event, true));
+            }
+          } else if (view.peer->input.Pressed(event.keyCode) &&
+                     (event.modifierFlags & NSEventModifierFlagCommand)) {
+            [view keyUp:event];
+            consumed = true;
+          }
+        }
+      }
+      if (!consumed) {
+        [NSApp sendEvent:event];
+      }
       [NSApp updateWindows];
       if (Pending()) {
         break;

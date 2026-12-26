@@ -9,10 +9,14 @@
 
 #include <Dune/Core/Color.hpp>
 #include <Dune/Core/Error.hpp>
+#include <Dune/Window/Clipboard.hpp>
+#include <Dune/Window/Commands.hpp>
 #include <Dune/Window/Dialog.hpp>
 #include <Dune/Window/Event.hpp>
 #include <Dune/Window/Native.hpp>
+#include <Dune/Window/Services.hpp>
 #include <Dune/Window/TextInput.hpp>
+#include <Dune/Window/Tray.hpp>
 
 namespace dune {
 /// @defgroup Window Window and input
@@ -62,6 +66,8 @@ struct WindowCapabilities {
   bool minimizedState = false;      ///< Can observe minimization.
   bool hitTest = false;             ///< Custom client regions can initiate interactive moves and resizes.
   bool textInputRect = false;       ///< Can supply a caret rectangle to the native input method.
+  bool menuBar = false;             ///< Native window or application menu bars.
+  bool contextMenu = false;         ///< Native popups at a client point.
 };
 
 /// Observed state, independent of outstanding requests. Unobservable fields are empty.
@@ -192,6 +198,17 @@ public:
   [[nodiscard]] float ContentScale() const;
   /// Last dispatched input snapshot, borrowed until destruction.
   [[nodiscard]] const InputState &Input() const;
+  /// Replace up to 512 local actions. Local IDs shadow application IDs, even when disabled.
+  /// Installed bar items must still resolve. Use an empty list to clear bindings.
+  [[nodiscard]] std::expected<void, Error> SetCommands(std::span<const Command> commands);
+  /// Enqueue an enabled local or application action. Unknown IDs return InvalidArgument,
+  /// disabled commands return InvalidState. No application callback runs inline.
+  [[nodiscard]] std::expected<void, Error> InvokeCommand(CommandId command);
+  /// Copy a native bar with only submenus at the top level. An empty menu detaches it.
+  [[nodiscard]] std::expected<void, Error> SetMenuBar(const Menu &menu);
+  /// Track a nonempty native popup at a logical client point. Dismissal succeeds without
+  /// a command. Native events can run while tracking. Keep the owner alive until return.
+  [[nodiscard]] std::expected<void, Error> ShowContextMenu(const Menu &menu, Point2f position);
   /// Schedule an EventWindowRedraw on the main thread. Repeated requests
   /// for this ID coalesce until the event is delivered or the window closes.
   void RequestRedraw();

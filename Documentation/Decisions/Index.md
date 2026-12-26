@@ -243,3 +243,11 @@ Implement [image processing](../Modules/Renderer.md#cpu-image-processing) on CPU
 Modal progress polls a nonblocking application callback on a native timer. This keeps native state on the window thread and lets the application manage synchronization, work lifetime and cancellation. The callback never needs a window handle. Masked input starts empty and returns ordinary text only on acceptance. Printer selection captures portable settings, leaving rendering and job submission outside Window.
 
 [Desktop adapters](../Backends/Window.md#native-dialogs) use AppKit, Win32 or the optional system GTK 3 SDK. Linux file selection keeps using the portal. GTK's separate display connection requires pumping Dune traffic and running the default GLib context during presentation. A compositor may deny parenting or focus. Expose missing services through `Unsupported` and keep optional Dune modules out of the dependency graph.
+
+## 036 · Desktop commands and services
+
+[Command lists](../Modules/Commands.md) own action state separately from menu structure. Resolve IDs at activation, so shortcut, native selection and programmatic invocation have the same scope and enabled checks. Keep bars and popups on [stable peers](../../Source/Window/Peer.hpp). Native targets queue values and never call application handlers. Cancel popup tracking before teardown. A desktop without a compatible menu host can still resolve shortcuts. [Tray icons](../Modules/Tray.md) reference application actions and leave the last-window rule intact.
+
+[Appearance monitoring](../Modules/Services.md) starts on demand. The pump samples changes and drains service replies on the window thread, respecting earlier application deadlines. A missing setting, an unavailable service and a denied submission carry different results. Permission requests are explicit. Validate [browser URLs](../Modules/Commands.md#open-documentation) before handing them directly to native launch services.
+
+[Clipboard representations](../Modules/Clipboard.md) use owned values and Core colors to keep Window independent of Renderer. Bound transfers, decoded pixels and path counts before conversion. Reuse the display connection's delayed selection and cancellation rules on Linux. Application-level change events are hints to discover the current formats again.

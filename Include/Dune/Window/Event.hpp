@@ -14,6 +14,7 @@
 #include <Dune/Window/Export.hpp>
 #include <Dune/Window/Gamepad.hpp>
 #include <Dune/Window/Keyboard.hpp>
+#include <Dune/Window/Services.hpp>
 
 namespace dune {
 namespace detail {
@@ -44,6 +45,20 @@ enum class Modifier : unsigned {
 
 /// Mouse buttons in portable order.
 enum class MouseButton { Left, Right, Middle, Back, Forward, Other };
+
+/// Stable application-defined action identifier. Zero is reserved for menu structure.
+using CommandId = std::uint64_t;
+/// A command selected by shortcut, menu or explicit invocation. Window zero denotes application scope.
+struct EventCommand {
+  CommandId id; ///< Selected action.
+};
+/// A system tray or status item click, delivered at application scope.
+struct EventTrayClick {
+  std::uint64_t id;   ///< Source TrayIcon::Id().
+  MouseButton button; ///< Reported mouse button or Left for primary activation.
+};
+/// The system clipboard changed. Query formats again, content may have changed more than once.
+struct EventClipboardChanged {};
 
 /// The window acquired its native resources.
 struct EventWindowCreated {};
@@ -171,7 +186,8 @@ public:
                    EventKey, EventText, EventComposition, EventMouseMoved, EventMouseButton, EventScroll,
                    EventFilesDropped, EventGamepadConnection, EventGamepadButton, EventGamepadAxis,
                    EventTouch, EventPen, EventWindowRedraw, EventWindowExposed, EventWindowMinimized,
-                   EventWindowRestored>;
+                   EventWindowRestored, EventCommand, EventTrayClick, EventClipboardChanged,
+                   EventAppearanceChanged, EventNotification>;
 
   /// Empty event, as returned when no event is available.
   Event() = default;

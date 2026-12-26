@@ -11,7 +11,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(VCPKG_MANIFEST_INSTALL OFF CACHE BOOL "Dune expects user-provisioned packages" FORCE)
 endif()
 
-project(Dune VERSION 1.4.0 DESCRIPTION "C++23 application framework" LANGUAGES CXX)
+project(Dune VERSION 1.5.0 DESCRIPTION "C++23 application framework" LANGUAGES CXX)
 include(GNUInstallDirs)
 include(GenerateExportHeader)
 include(CMakePackageConfigHelpers)
@@ -129,24 +129,31 @@ endif()
 set(dune_modules Core Window)
 
 if(APPLE)
+  set_source_files_properties(Source/Window/Browser.cpp PROPERTIES LANGUAGE OBJCXX)
   set(window_source Source/Window/AppKit.mm Source/Window/GameController.mm)
 else()
   set(window_source Source/Window/${DUNE_WINDOW_BACKEND}.cpp)
 endif()
 dune_library(Window Source/Window/Window.cpp Source/Window/Keyboard.cpp Source/Window/Management.cpp
+  Source/Window/Commands.cpp Source/Window/Browser.cpp Source/Window/Clipboard.cpp
+  Source/Window/Services.cpp Source/Window/Tray.cpp
   Source/Window/Dialog.cpp Source/Window/Prompts.cpp Source/Window/TextInput.cpp ${window_source})
 target_link_libraries(DuneWindow PUBLIC Dune::Core)
 target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_BACKEND_NAME="${DUNE_WINDOW_BACKEND}")
 if(APPLE)
-  target_sources(DuneWindow PRIVATE Source/Window/MacDialog.mm Source/Window/MacPrompts.mm)
-  target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GAMEPADS=1)
+  target_sources(DuneWindow PRIVATE Source/Window/MacDialog.mm Source/Window/MacPrompts.mm
+    Source/Window/MacMenus.mm Source/Window/MacClipboard.mm Source/Window/MacServices.mm Source/Window/MacTray.mm)
+  target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GAMEPADS=1 DUNE_WINDOW_MENUS=1)
   target_link_libraries(DuneWindow PRIVATE "-framework AppKit" "-framework CoreGraphics"
+    "-framework ImageIO" "-framework UserNotifications"
     "-framework GameController" "-framework CoreHaptics" "-framework UniformTypeIdentifiers")
 elseif(WIN32)
   target_sources(DuneWindow PRIVATE Source/Window/XInput.cpp Source/Window/WindowsDialog.cpp
-    Source/Window/WindowsPrompts.cpp)
-  target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GAMEPADS=1)
-  target_link_libraries(DuneWindow PRIVATE user32 gdi32 shell32 imm32 xinput ole32 uuid comctl32 comdlg32)
+    Source/Window/WindowsPrompts.cpp Source/Window/WindowsMenus.cpp Source/Window/WindowsClipboard.cpp
+    Source/Window/WindowsServices.cpp Source/Window/WindowsTray.cpp)
+  target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GAMEPADS=1 DUNE_WINDOW_MENUS=1)
+  target_link_libraries(DuneWindow PRIVATE user32 gdi32 shell32 imm32 xinput ole32 uuid comctl32 comdlg32
+    advapi32 dwmapi ws2_32)
 elseif(DUNE_WINDOW_BACKEND STREQUAL "X11")
   target_link_libraries(DuneWindow PRIVATE X11::X11)
   set(dune_x11_components)
@@ -178,7 +185,8 @@ else()
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(DuneWindow PRIVATE Source/Window/Portal.cpp Source/Window/LinuxPrompts.cpp)
+  target_sources(DuneWindow PRIVATE Source/Window/Portal.cpp Source/Window/LinuxPrompts.cpp
+    Source/Window/LinuxServices.cpp Source/Window/LinuxTray.cpp)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
     pkg_check_modules(DunePortal QUIET IMPORTED_TARGET gio-2.0>=2.44)
@@ -194,6 +202,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GTK=1)
     target_link_libraries(DuneWindow PRIVATE PkgConfig::DuneGtk)
     if(DUNE_WINDOW_BACKEND STREQUAL "X11")
+      target_sources(DuneWindow PRIVATE Source/Window/GtkMenus.cpp)
       target_compile_definitions(DuneWindow PRIVATE DUNE_WINDOW_GTK_X11=1)
     endif()
     pkg_check_modules(DuneGtkPrint QUIET IMPORTED_TARGET gtk+-unix-print-3.0>=3.22)

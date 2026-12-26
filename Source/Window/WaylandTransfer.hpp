@@ -1,7 +1,7 @@
 #pragma once
 
+#include "LinuxClipboard.hpp"
 #include "Peer.hpp"
-#include "Transfer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -156,6 +156,7 @@ class WaylandTransfer {
   struct Offer {
     std::unique_ptr<wl_data_offer, decltype(&wl_data_offer_destroy)> proxy;
     std::size_t format = formats.size();
+    clipboard::Formats offered;
     bool uris{};
     std::uint32_t action{};
     WindowPeer *target{};
@@ -178,6 +179,9 @@ class WaylandTransfer {
             auto &offer = *static_cast<Offer *>(data);
             const std::string_view type{ mime };
             offer.uris |= type == UriList;
+            if (offer.offered.size() < 256 && type.size() <= 128) {
+              clipboard::AddMime(offer.offered, type);
+            }
             for (std::size_t i = 0; i < offer.format; ++i) {
               if (type == formats[i]) {
                 offer.format = i;
@@ -243,7 +247,7 @@ class WaylandTransfer {
     Descriptor destination;
     destination.Reset(fd);
     if (source.get() != proxy || !text || text->empty() ||
-        std::ranges::find(formats, mime) == formats.end()) {
+        (published.empty() ? std::ranges::find(formats, mime) == formats.end() : mime != published)) {
       return;
     }
     // A foreign regular or device file can block despite O_NONBLOCK.
@@ -289,6 +293,7 @@ public:
             auto &self = *static_cast<WaylandTransfer *>(data);
             self.selection = self.Take(offer);
             ++self.revision;
+            EmitGlobal(EventClipboardChanged{});
           }
     };
     context = owner;
@@ -336,7 +341,7 @@ public:
     }
   }
 
-  Status Publish(wl_data_device_manager *manager, std::string_view value) {
+  Status Publish(wl_data_device_manager *manager, std::string_view value, std::string type = {}) {
     if (!Available()) {
       return Unsupported("Wayland clipboard");
     }
@@ -365,16 +370,24 @@ public:
     if (!next || wl_data_source_add_listener(next.get(), &callbacks, this) < 0) {
       return PlatformError("Could not create a Wayland clipboard source");
     }
-    for (const auto *mime : formats) {
-      wl_data_source_offer(next.get(), mime);
+    if (type.empty()) {
+      for (const auto *mime : formats) {
+        wl_data_source_offer(next.get(), mime);
+      }
+    } else {
+      wl_data_source_offer(next.get(), type.c_str());
     }
+    published = std::move(type);
     wl_data_device_set_selection(device.get(), next.get(), *inputSerial);
     source = std::move(next);
     text = std::move(snapshot);
     return {};
   }
 
-  template <class Dispatch> std::expected<std::string, Error> Read(wl_display *display, Dispatch dispatch) {
+  template <class Dispatch>
+  std::expected<std::string, Error> Read(wl_display *display, Dispatch dispatch,
+                                         const ClipboardFormat *requested = nullptr,
+                                         clipboard::Formats *offered = nullptr) {
     if (!Available()) {
       return Unsupported("Wayland clipboard");
     }
@@ -407,11 +420,22 @@ public:
     if (!focused || !Available()) {
       return std::unexpected(Error{ ErrorCode::InvalidState, "Wayland clipboard focus lost" });
     }
-    if (!selection || selection->format == formats.size()) {
+    if (offered) {
+      if (selection) {
+        *offered = selection->offered;
+      }
+      return std::string{};
+    }
+    if (requested) {
+      if (!selection || std::ranges::find(selection->offered, *requested) == selection->offered.end()) {
+        return Unsupported("Requested Wayland clipboard format");
+      }
+    } else if (!selection || selection->format == formats.size()) {
       return PlatformError("Wayland clipboard contains no text");
     }
+    const std::string mime = requested ? clipboard::Mime(*requested) : formats[selection->format];
     Receiver reader;
-    if (!reader.Start(selection->proxy.get(), formats[selection->format])) {
+    if (!reader.Start(selection->proxy.get(), mime.c_str())) {
       return PlatformError("Could not open Wayland clipboard pipe");
     }
     const auto current = revision;
@@ -429,7 +453,7 @@ public:
         return std::unexpected(result.error());
       }
       if (*result) {
-        if (!ValidText(reader.bytes)) {
+        if (!requested && !ValidText(reader.bytes)) {
           return std::unexpected(Error{ ErrorCode::InvalidData, "Invalid UTF-8 Wayland clipboard text" });
         }
         return std::move(reader.bytes);
@@ -498,6 +522,7 @@ private:
   std::unique_ptr<wl_data_source, decltype(&wl_data_source_destroy)> source{ nullptr,
                                                                              wl_data_source_destroy };
   std::shared_ptr<const std::string> text;
+  std::string published;
   std::unique_ptr<Offer> pending, selection, drag, drop;
   Clock::time_point dropDeadline{};
   Receiver dropReader;

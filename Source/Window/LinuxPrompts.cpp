@@ -11,8 +11,7 @@
 #endif
 
 namespace dune::detail {
-namespace {
-bool Available() {
+bool GtkAvailable() {
   // GTK's display initialization is process-wide. Do not retry a failed init,
   // change the host's locale or pass GTK the command line.
   static const bool ready = [] {
@@ -24,6 +23,7 @@ bool Available() {
   return ready && gdk_display_get_default() && !gdk_display_is_closed(gdk_display_get_default());
 }
 
+namespace {
 GtkMessageType Style(MessageKind kind) {
   switch (kind) {
   case MessageKind::Warning:
@@ -143,7 +143,7 @@ struct Panel {
 } // namespace
 
 DialogSelection<std::size_t> NativeChoice(NativeHandle owner, const Choice &choice) {
-  if (!Available()) {
+  if (!GtkAvailable()) {
     return Unsupported("GTK message dialogs");
   }
   Panel panel{ Message(choice.options, choice.kind) };
@@ -174,7 +174,7 @@ DialogSelection<std::size_t> NativeChoice(NativeHandle owner, const Choice &choi
 
 DialogSelection<std::string> NativeInput(NativeHandle owner, const MessageOptions &options,
                                          std::string_view initial, bool password) {
-  if (!Available()) {
+  if (!GtkAvailable()) {
     return Unsupported("GTK input dialogs");
   }
   Panel panel{ Message(options, MessageKind::Question) };
@@ -209,7 +209,7 @@ DialogSelection<std::string> NativeInput(NativeHandle owner, const MessageOption
 }
 
 DialogSelection<Color> NativeColor(NativeHandle owner, Color initial) {
-  if (!Available()) {
+  if (!GtkAvailable()) {
     return Unsupported("GTK color chooser");
   }
   Panel panel{ gtk_color_chooser_dialog_new("Choose a color", nullptr) };
@@ -230,7 +230,7 @@ DialogSelection<Color> NativeColor(NativeHandle owner, Color initial) {
 
 std::expected<bool, Error> NativeProgress(NativeHandle owner, const MessageOptions &options,
                                           const ProgressCallback &poll) {
-  if (!Available()) {
+  if (!GtkAvailable()) {
     return Unsupported("GTK progress dialogs");
   }
   Panel panel{ Message(options) };
@@ -266,7 +266,7 @@ std::expected<bool, Error> NativeProgress(NativeHandle, const MessageOptions &, 
 namespace dune::detail {
 #ifdef DUNE_WINDOW_GTK_PRINT
 DialogSelection<PrintSettings> NativePrint(NativeHandle owner) {
-  if (!Available()) {
+  if (!GtkAvailable()) {
     return Unsupported("GTK print dialog");
   }
   Panel panel{ gtk_print_unix_dialog_new("Print settings", nullptr) };

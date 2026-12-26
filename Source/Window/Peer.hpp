@@ -16,6 +16,8 @@ inline std::unexpected<Error> PlatformError(std::string message) {
   return std::unexpected(Error{ ErrorCode::Platform, std::move(message) });
 }
 
+struct NativeMenu;
+
 /// The peer's address stays stable across moves. Only the application thread accesses it.
 class WindowPeer {
 public:
@@ -26,6 +28,11 @@ public:
 
   const WindowId id;
   InputState input;
+  std::vector<Command> commands;
+  Menu menuBar;
+  std::shared_ptr<NativeMenu> nativeBar;
+  std::shared_ptr<NativeMenu> popup;
+  bool preediting{};
   void Emit(Event::Payload payload);
   bool minimized{};
   void UpdateMinimized(bool value) {

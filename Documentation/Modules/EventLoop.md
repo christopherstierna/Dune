@@ -12,6 +12,8 @@ Build/Presets/core/Examples/DuneWindowAnimation
 
 ## Bind an action
 
+For a menu or an action shared across documents, [register commands](Commands.md) and handle `EventCommand`. The native pump consumes matching presses before ordinary key and text translation. The examples below match unregistered shortcuts directly against events.
+
 Choose a [logical key or a physical position](../../Include/Dune/Window/Keyboard.hpp). A logical binding follows the layout. A physical binding uses the US label of a position, so a movement control stays under the same finger. On a French AZERTY keyboard, the US W position normally produces Z.
 
 ```cpp

@@ -14,7 +14,15 @@ int main() {
   volatile auto decide = &dune::SaveDiscardCancelDialog;
   volatile auto progress = &dune::ProgressDialog;
   volatile auto print = &dune::PrintDialog;
-  if (!decide || !progress || !print) {
+  volatile auto menus = &dune::Window::SetMenuBar;
+  volatile auto popup = &dune::Window::ShowContextMenu;
+  volatile auto commands = &dune::SetApplicationCommands;
+  volatile auto tray = &dune::TrayIcon::Create;
+  volatile auto notify = &dune::SendNotification;
+  volatile auto appearance = &dune::GetSystemAppearance;
+  volatile auto formats = &dune::ClipboardFormats;
+  if (!decide || !progress || !print || !menus || !popup || !commands || !tray || !notify || !appearance ||
+      !formats || dune::OpenInBrowser("invalid")) {
     return 1;
   }
   dune::FrameTimer timer;

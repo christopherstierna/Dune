@@ -48,6 +48,15 @@ void Restore(dune::Window &window, const dune::WindowPlacement &saved) {
 
 Run [MultipleWindows](../../Examples/Window/MultipleWindows.cpp). Use C to center, A and U to constrain or release resizing, P to restore the initial snapshot and T to toggle parenting. Close the parent first to check the second window remains usable.
 
+## Desktop integration
+
+Link only `Dune::Window` and keep a live window on the main thread. Try the [desktop examples](../../Examples/README.md#desktop-integration). Check each [desktop capability](../Backends/Window.md#desktop-integration) independently.
+
+* [Share actions](Commands.md) between menu bars, context menus and shortcuts. Route `EventCommand` by document ID and open [browser help](Commands.md#open-documentation) with an application action.
+* [Follow the system theme](Services.md) using optional colors, contrast and motion preferences. Check authorization before sending [desktop notifications](Services.md#send-an-export-notification).
+* [Keep a tray icon](Tray.md) while a window is hidden. Receive `EventTrayClick` and application commands through the shared queue.
+* [Inspect clipboard formats](Clipboard.md) before reading pixels, paths, HTML, rich text or custom bytes. The existing UTF-8 text calls stay available.
+
 ## Native dialogs
 
 Link `Dune::Window` and include `<Dune/Window.hpp>`. All [12 prompts](../Reference/Window/Dialog.md#dialogselection) work independently of Math, Renderer, Audio and DataFormats. See [desktop support](../Backends/Window.md#native-dialogs) for required services, including GTK on Linux. For paths use the [file picker](#choose-files-and-directories). Font selection stays in [Renderer](Renderer.md#system-fonts-and-font-picking).

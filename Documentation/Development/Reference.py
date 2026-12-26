@@ -28,6 +28,8 @@ examples = {
     "Core/Flags": "Input/Shortcuts", "Core/Vector": "Math/Projection", "Core/Geometry": "Renderer/TextureSampling",
     "Window/Window": "Window/MultipleWindows", "Window/Dialog": "Window/Dialogs",
     "Window/Gamepad": "Input/Gamepad", "Window/Keyboard": "Input/Shortcuts",
+    "Window/Commands": "Window/Commands", "Window/Clipboard": "Window/Clipboard",
+    "Window/Services": "Window/Services", "Window/Tray": "Window/Tray",
     "Window/Native": "Interoperability/Graphics/OpenGL",
     "Renderer/Camera": "Renderer/Camera", "Renderer/Devices": "Renderer/CameraDevices", "Renderer/Image": "Renderer/Photo",
     "Audio/Input": "Audio/Recorder", "Audio/Writer": "Audio/Export",
@@ -186,7 +188,8 @@ def pages(build):
         sample, rules = modules[module]
         sample = examples.get(path, sample)
         guide = "Values" if module == "Core" and key in ("Color", "Geometry", "Vector", "Interpolation", "Animation", "Transform") else module
-        guide = {"Core/TextBuffer": "TextBuffer", "Renderer/Devices": "Devices",
+        guide = {"Window/Clipboard": "Clipboard", "Window/Services": "Services", "Window/Tray": "Tray",
+                 "Window/Commands": "Commands", "Core/TextBuffer": "TextBuffer", "Renderer/Devices": "Devices",
                  "Renderer/Camera": "Camera", "Audio/Writer": "AudioWriter"}.get(path, guide)
         lines = [f"# {key} · Dune {module}", "", f"[API index](../README.md) · [{guide} guide](../../Modules/{guide}.md) · "
                  f"[{sample} example](../../../Examples/{sample}.cpp)", "",

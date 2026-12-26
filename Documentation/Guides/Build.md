@@ -1,6 +1,6 @@
 # Build and link Dune
 
-Dune 1.4.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
+Dune 1.5.0 is a C++23 application framework. Start with [prerequisites](#prerequisites), [build and install](#standard-build), then [link your app](#application-integration). To work directly with the source checkout, go to [embedding](#embedding). To run the examples or test multiple configurations, see [local verification](../Development/Verification.md).
 
 ## Prerequisites
 
@@ -52,7 +52,7 @@ Create a directory for your application with [Main.cpp](../../README.md#maincpp)
 cmake_minimum_required(VERSION 3.25)
 project(Client LANGUAGES CXX)
 
-find_package(Dune 1.4 CONFIG REQUIRED COMPONENTS Window)
+find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Window)
 add_executable(Client Main.cpp)
 target_link_libraries(Client PRIVATE Dune::Window)
 ```
@@ -67,14 +67,14 @@ cmake --build Build
 Add required components to `find_package` and their targets to `target_link_libraries`. For example, an app using all optional modules could use the following lines with the shared installation above.
 
 ```cmake
-find_package(Dune 1.4 CONFIG REQUIRED COMPONENTS Renderer Audio Math DataFormats)
+find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Renderer Audio Math DataFormats)
 add_executable(Client Main.cpp)
 target_link_libraries(Client PRIVATE Dune::Renderer Dune::Audio Dune::Math Dune::DataFormats)
 ```
 
 With `COMPONENTS`, Dune imports the requested modules and their prerequisites. Requesting Renderer also imports Window and Core. An audio-only client can request Audio without the desktop SDK dependencies of Window. A later `find_package` call can add components. Omit `COMPONENTS` to import every installed target.
 
-Use `find_package(Dune 1.4 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
+Use `find_package(Dune 1.5 CONFIG REQUIRED COMPONENTS Window OPTIONAL_COMPONENTS Renderer)` if your application can run without Renderer. Check `Dune_Renderer_FOUND` before linking it. For a static installation this check also covers any codec targets required by that build.
 
 Dune's targets select C++23, include directories, link dependencies and optional declarations in `<Dune/Dune.hpp>`. Leave the compile definitions to CMake. For narrower interfaces, include the [individual module headers](../../README.md). Window operations require a link to Window, directly or through Renderer.
 
@@ -114,7 +114,7 @@ The [manifest features](../../vcpkg.json) describe packages to provision ahead o
 | Renderer on Windows or Linux | `renderer-stb` | vcpkg Stb module or `stb_image.h` under include or include/stb |
 | Audio on Windows or Linux | `audio-miniaudio` | `miniaudio.h` under include or include/miniaudio |
 | DataFormats | None required | Independent built-in codecs, no parser SDK searches |
-| Optional Linux file dialogs | System SDK | pkg-config for gio-2.0 ≥ 2.44, XDG Desktop Portal at runtime |
+| Optional Linux desktop services | System SDK | pkg-config for gio-2.0 ≥ 2.44. Each service needs its own desktop handler. |
 | Optional Linux [native dialogs](../Modules/Window.md#native-dialogs) | System SDK | pkg-config for `gtk+-3.0` ≥ 3.22, plus `gtk+-unix-print-3.0` ≥ 3.22 for printer settings |
 | Optional WebP | `renderer-webp` | WebP CMake package or pkg-config for libwebp and libwebpdemux ≥ 1.0 |
 | Optional Linux text and font discovery | `renderer-text` | pkg-config for pangocairo and pangoft2 ≥ 1.50, fontconfig and harfbuzz ≥ 2.6 |
@@ -125,7 +125,9 @@ The [manifest features](../../vcpkg.json) describe packages to provision ahead o
 
 Audio includes WAVE and FLAC writers without extra packages. The [codec checks](../../CMake/AudioCodecs.cmake) detect each Ogg encoder independently of the decoders. Use `dune::SupportsAudioEncoding(format)` to check [export support](../Modules/AudioWriter.md) at runtime. A [static Audio installation](../../CMake/DuneConfig.cmake.in) requires the same enabled codec dependencies through the discovery route used at build time. With shared Audio, supply the linked libraries at runtime.
 
-Linux discovers GIO for file selection and GTK 3 for the other [Window dialogs](../Backends/Window.md#native-dialogs) independently. Missing services return `Unsupported`. A static Linux installation requires the same enabled development packages when importing Window or Renderer. With shared Window, provide the linked libraries at runtime. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
+Window uses the system SDKs for [desktop integration](../Backends/Window.md#desktop-integration). The macOS notification example builds as an application bundle. Windows uses system shell, colorization, registry and address conversion libraries.
+
+Linux discovers GIO for file selection, appearance, notifications, tray integration and browser launch. It discovers GTK 3 for [X11 context menus](../Backends/Window.md#desktop-integration) and the other [Window dialogs](../Backends/Window.md#native-dialogs) independently. Missing services return `Unsupported`. A static Linux installation requires the same enabled development packages when importing Window or Renderer. With shared Window, provide the linked libraries at runtime. Consumers requesting only Core, Audio, Math or DataFormats skip the Window dependencies. `DUNE_DATA_FORMATS` defaults to off. Its advanced `DUNE_DATA_JSON`, `DUNE_DATA_YAML`, `DUNE_DATA_TOML` and `DUNE_DATA_CSV` controls are independent and default to on. See [settings and tables](../Modules/DataFormats.md) for availability checks.
 
 ### vcpkg and package boundaries
 

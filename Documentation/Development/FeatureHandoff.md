@@ -1,6 +1,6 @@
-# Dune 1.1–1.4 implementation handoff
+# Dune 1.1–1.6 implementation handoff
 
-The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification) and [1.4](Roadmap.md#14-native-dialogs) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.4.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
+The [roadmap](Roadmap.md#planned-releases) tracks each item. [1.1](Roadmap.md#11-verification), [1.2](Roadmap.md#12-verification), [1.3](Roadmap.md#13-verification), [1.4](Roadmap.md#14-native-dialogs) and [1.5](Roadmap.md#15-desktop-application-integration) are implemented with native checks still outstanding. Their original scope and acceptance cases are retained here. The [current headers](../../Include/Dune) and [Markdown reference](../Reference/README.md) define the Dune 1.5.0 API. See the [1.x compatibility policy](CHANGELOG.md#compatibility).
 
 For a first example of [1.1.1](#111-portable-keyboard-input), follow Escape from native translation through [event replay](../../Tests/Events.cpp) to [PointerModes](../../Examples/Input/PointerModes.cpp), [The Crossing](../../Examples/Renderer/Showcase/Scene.hpp) and [Webcam](../../Examples/Renderer/Webcam.hpp). Try [Shortcuts](../../Examples/Input/Shortcuts.cpp) to rebind a physical key.
 
@@ -211,6 +211,172 @@ Combine [1.3.1](#131-microphone-and-audio-capture) and [1.3.4](#134-camera-confi
 | Print | Let the user select a printer and supported settings. Verify the selection and cancellation paths without sending a print job. |
 
 **Check** — Build a Window-only example with all optional modules disabled. Exercise the unsaved-document flow first. Test invalid options, wrong-thread calls, cancellation, keyboard dismissal and unavailable services. Verify that the owner still accepts input after dismissal. Record each [native backend](../Backends/Window.md#native-dialogs) separately.
+
+## 1.5 Desktop application integration
+
+**Implemented.** See the [API and guides](../Modules/Window.md#desktop-integration), [four examples](../../Examples/README.md#desktop-integration), [backend limits](../Backends/Window.md#desktop-integration) and [decision 036](../Decisions/Index.md#036--desktop-commands-and-services). The original requirements and checks follow. Use the [1.5 evidence](Roadmap.md#15-desktop-application-integration) and [desktop test plan](Verification.md#desktop-integration) for outstanding platform work.
+
+### 1.5.1 Native menu bars
+
+Describe menus with stable command IDs, labels, shortcuts, enabled and checked states, radio groups, separators, submenus and optional icons. Allow updates while the application runs. Let the desktop draw the menu, apply its theme and fonts, expose accessibility information and handle pointer tracking, highlighting and keyboard navigation. Queue the selected command for the application.
+
+| Backend | Integration |
+| --- | --- |
+| macOS | Use `NSMenu` and `NSMenuItem` with key equivalents and target-action. Follow the key window in the application menu bar. Preserve host menus and integrate About, Settings and Quit with standard application roles. Deliver Quit once through `EventQuit`. |
+| Windows | Attach an `HMENU` to each window with `SetMenu`. Map `WM_COMMAND` to stable IDs. Run `TranslateAcceleratorW` before `TranslateMessage` and skip normal dispatch for consumed messages. Account for DPI and client bounds when the bar changes. |
+| X11 and Wayland | Dune owns the Xlib window or Wayland surface. The optional GTK dialog integration supplies no widget host for an embedded bar. Return `ErrorCode::Unsupported` when unavailable. Avoid reparenting windows or drawing a replacement bar with Renderer. |
+
+**Check** — Switch focus between documents, update labels and shortcuts, toggle checks and radio groups, then move or destroy the owner. Exercise keyboard and pointer selection. Native tracking can run a nested event loop and pause rendering. Verify safe teardown and delivery exactly once after selection.
+
+### 1.5.2 Native context menus
+
+Reuse the menu model and command routing. Open a native popup for a specific window at a logical client position. Convert coordinates for the native backend and let the desktop place the popup near screen edges. Check popup support independently of menu bar support.
+
+**Check** — Open near the edge of a scaled display, choose a nested item and verify the owner ID. Escape, an outside click or owner destruction must leave no pending selection.
+
+### 1.5.3 Application commands and shortcuts
+
+Give each action a stable ID independent of its label and menu position. Define application and focused-window scopes and resolve conflicts deterministically. Reuse [`dune::Shortcut`](../../Examples/Input/Shortcuts.cpp) and `Modifier::Primary`. Route menu, tray and keyboard activations through one `EventCommand` in the [shared event queue](../Modules/Window.md#running-the-event-loop). Use the owning window ID or zero for application commands. Enqueue in FIFO order and defer application code until event consumption.
+
+**Check** — Bind Save to Command+S or Ctrl+S and switch windows. Verify disabled and unknown commands, shortcut rebinding, repeat handling and layout changes. A consumed accelerator must produce no duplicate command or stray text. Preserve key state and IME composition.
+
+### 1.5.4 System appearance and theme detection
+
+Expose a Window snapshot of light or dark appearance, accent, system colors (background, surface, text, selection and selected text), high contrast and reduced motion. Use Core's `Color` for available colors. Distinguish unavailable preferences from explicit off values. Send an application-level appearance event with the updated snapshot and changed fields, including changes to individual colors while the mode stays the same. Keep this available independently of the [1.6 GUI theme](#165-styling-and-themes).
+
+**Check** — With optional modules disabled, read initial values and change mode, accent and other available system colors separately while running. Compare each event with a fresh snapshot. Record unavailable roles and event support per desktop.
+
+### 1.5.5 Native notifications
+
+Provide an API to send a title, body and optional icon through the desktop notification service. Expose service availability and permission status. Make permission requests explicit and avoid startup prompts. Distinguish accepted submission, denied access and service errors. Submission alone cannot confirm delivery. Expose activation and dismissal events where supported.
+
+**Check** — Send an export completion notice. Test denied permission and missing services. Where supported, correlate activation and dismissal with the original notification on the main thread.
+
+### 1.5.6 System tray and menu bar icons
+
+Support Windows notification area icons, macOS status items and compatible Linux tray hosts. Provide a tooltip, click events and a menu using the shared command model. Define icon ownership and cleanup. Keep a live hidden window for the first background example to preserve [last-window event loop behavior](../Modules/Window.md#running-the-event-loop).
+
+**Check** — Hide the window, restore it from the icon menu and quit. Verify icon removal, no stale callbacks and a clear error on desktops without a tray host.
+
+### 1.5.8 Extended clipboard support
+
+Preserve the text API. Add format discovery, RGBA pixels with dimensions and Core colors, file lists, HTML, rich text and named custom byte formats. Keep image transfer independent of Renderer. Expose clipboard change events where available. Bound dimensions, counts and byte sizes before allocating.
+
+**Check** — Exchange data with another application, test malformed and oversized payloads and verify plain-text compatibility. On X11 and Wayland, exercise delayed transfers while pumping events, ownership changes and timeouts.
+
+### 1.5.9 Open in browser
+
+Provide `dune::OpenInBrowser(std::string_view url)` returning `std::expected<void, Error>`. Ask the desktop to open an absolute HTTP or HTTPS URL in the user’s default browser. Validate the URL before dispatch and pass it directly to the desktop service without shell interpretation. Success means the desktop accepted the request. Page loading remains the browser’s responsibility.
+
+**Check** — Open online documentation from Help and verify that the browser receives the query string and fragment intact. Reject malformed URLs, embedded nulls and unsupported schemes before launch. Test an unavailable desktop service and a rejected launch request.
+
+## 1.6 Immediate-mode GUI
+
+**Planned.** Follow the [release sequence](Roadmap.md#16-immediate-mode-gui). The API is immediate-mode throughout. Applications submit the visible interface on each requested frame and own values, selections, documents, graphs and workspace data. Controls omitted from the frame disappear. Keep only the interaction state needed across submissions, such as focus, capture and a drag in progress, plus reusable rendering resources. Do not retain a widget tree or require widget objects, subscriptions or reconciliation.
+
+Illustrative usage only. The names and signatures are proposals.
+
+```cpp
+gui.BeginFrame(input, theme);
+gui.Checkbox("Show grid", showGrid);
+gui.Slider("Zoom", zoom, 0.25f, 4.f);
+if (gui.Button("Reset zoom", resetStyle)) {
+  zoom = 1.f;
+}
+gui.EndFrame(renderer);
+```
+
+**Module boundary** — Keep the proposed optional `Dune::GUI` dependent only on Window and Core. Provide the Dune 2D drawing adapter when GUI and Renderer are both enabled. Use it for every control and overlay. This keeps both optional modules independently buildable and allows headless layout and input tests. No native widget toolkit is required.
+
+**Verification** — Check GUI alone, Renderer alone, both enabled and both disabled. Exercise replay and offscreen drawing before recording [live desktop checks](Verification.md#live-desktop-presets) separately on macOS, Windows, X11 and Wayland. Include scaling, IME, system appearance updates and accessibility.
+
+### 1.6.1 GUI foundation
+
+Submit controls between frame boundaries. Route [Window events](../Modules/Window.md#running-the-event-loop) by stable window ID on the main thread. Return activation and edits during submission. Scope IDs independently of labels so repeated rows and translated controls remain distinct. Report which input the GUI consumed so a click cannot also activate the scene.
+
+**Check** — Replay press, move and release across frames. Omit a captured control or close its window mid-press. Verify cancellation, no stale hit target and no duplicate activation in another window.
+
+### 1.6.2 Layout system
+
+Lay out rows, columns, grids and anchored content in logical units. Support intrinsic, fixed and flexible sizing, minimum and maximum bounds, alignment, margins, padding, spacing and nested clips. Use the same geometry for hit testing and drawing.
+
+**Check** — Exercise long labels, narrow panes, nested scrolling and fractional scaling. Check pointer hits at shared edges and outside clipped content.
+
+### 1.6.3 Basic widgets
+
+Provide labels, images, text and image buttons, checkboxes, radio groups, switches, sliders, numeric drags, progress bars, separators and tooltips. Define normal, hovered, pressed, selected, focused and disabled states.
+
+**Check** — Drive a settings panel by pointer and keyboard. Disabled controls ignore input. Releasing outside a button cancels activation.
+
+### 1.6.4 Text input and editing
+
+Offer single-line, multiline, numeric, search and password fields with placeholders. Reuse [Core editing and history](../Modules/TextBuffer.md), [Window composition](../Modules/Window.md#editing-text) and [Renderer caret and selection geometry](../Modules/Renderer.md#editing-geometry). Keep pre-edit text separate from committed data.
+
+**Check** — Check IME candidate positioning, mixed-direction selection, clipboard shortcuts, undo and redo. Mask password input and keep it out of diagnostics.
+
+### 1.6.5 Styling and themes
+
+Use one Dune design across platforms, taking visual cues from macOS Golden Gate. Use readable system typography, quiet neutral surfaces, subtle dividers, gently rounded controls and a clear focus ring. Reserve accent color for primary actions, selections and active controls. Maintain legibility in light, dark and high-contrast variants.
+
+Offer System (default), Light, Dark and custom themes. Accept a theme at context creation or frame submission, scoped style overrides for a group and per-widget options. Resolve from Dune defaults through system preferences, application theme, group and widget overrides in that order. Expose fonts, sizes, padding, margins, gaps, corner radii, borders, shadows and colors for each interaction state.
+
+Read the [Window appearance snapshot](#154-system-appearance-and-theme-detection) at startup. On a change event, refresh only system-derived values and request a redraw for affected windows. Use Dune defaults for missing roles. Honor explicit light or dark choices and user overrides.
+
+**Check** — Change only the accent, then change mode. Check live updates without polling, preserved overrides, nested style restoration, missing preferences and readable focus and selection colors.
+
+### 1.6.6 Containers and navigation
+
+Support panels, groups, collapsible sections, scroll regions, tabs, resizable split panes, floating panels, popups and modal overlays. Keep scroll offsets and open selections addressable by stable IDs. Constrain input to the topmost modal.
+
+**Check** — Open a popup in a scrolled tab, resize the pane, dismiss with Escape and restore focus. Verify no input reaches covered controls.
+
+### 1.6.7 Advanced widgets
+
+Add combo boxes, dropdowns, list boxes, expandable trees, sortable and resizable tables, color pickers, toolbars, menu bars and context menus. Provide visible-range iteration for large lists and tables. Let applications bind Dune-drawn menus to [1.5 commands](#153-application-commands-and-shortcuts) explicitly.
+
+**Check** — Filter and reorder a large tree by stable item ID. Verify keyboard selection, clipped rows and a single command per menu activation.
+
+### 1.6.8 Input and accessibility
+
+Support mouse, touch, keyboard, gamepad, Tab order, shortcuts and pointer capture. Emit roles, names, values, bounds, states and actions as controls are submitted. Use that frame’s accessibility data for platform bridges. Route assistive actions through the same activation path as other input.
+
+**Check** — Complete a form by keyboard, exercise capture loss and inspect focus and activation with native assistive tools on each supported desktop. Record gaps by backend.
+
+### 1.6.9 2D renderer integration
+
+Submit ordered GUI drawing commands to Dune’s [2D renderer](../Modules/Renderer.md#frame-and-resource-contracts) for shapes, images, text and clipping. Convert logical coordinates and pixel scissors using the [drawing conventions](../Modules/Renderer.md#drawing-conventions). Respect renderer identity for textures and font resources. Preserve draw order when batching and balance transforms and clips.
+
+**Check** — Compare reference regions on an offscreen software target. Check text, nested clips and input alignment over a live scene at multiple scales on available backends. Verify subsequent application drawing is unaffected.
+
+### 1.6.10 Animation and transitions
+
+Allow configurable durations and easing for hover, focus, disclosure and popup transitions. Use elapsed time and request frames while animating. Respect reduced motion and permit instant transitions.
+
+**Check** — Replay known timestamps, reverse a transition and verify the final state. Check that an idle panel stops requesting animation frames.
+
+### 1.6.11 GUI showcase
+
+Build a runnable gallery and editor workspace with a live theme editor, settings form, file tree, property inspector, text editor, node canvas and layout and draw diagnostics. Include a small standalone example of the immediate-mode frame loop.
+
+**Check** — Drag an asset from the tree onto the canvas, edit its properties in a docked inspector, switch themes and restore the workspace. Demonstrate every widget with keyboard and pointer input.
+
+### 1.6.12 Docking and workspaces
+
+Define dock spaces, tab groups, split targets, drop previews, resizable dividers and floating panels inside a Dune window. Let applications save, restore and reset layout data by stable panel IDs. Keep this data separate from widget submission. Validate sizes, nesting and references before allocation.
+
+**Check** — Dock, reorder, float and redock panels. Restore into a smaller window with one panel missing. Reject malformed or cyclic layouts safely.
+
+### 1.6.13 Drag and drop
+
+Define drag sources, typed payloads, acceptance rules, previews and drop targets. Resolve nested targets, indicate rejected drops and support reordering and edge scrolling. Keep internal drags distinct from [desktop file drops](../Modules/Window.md#clipboard-and-file-drops).
+
+**Check** — Drop once on the intended target. Cancel on Escape, focus loss or source removal without mutating application data. Reject mismatched payloads.
+
+### 1.6.14 Node editor
+
+Provide a pannable, zoomable canvas with a grid, nodes, input and output pins, link previews, selection rectangles and multi-node dragging. Submit graph elements each frame using application IDs. Return proposed moves, connections and removals so the application owns validation, graph data and undo.
+
+**Check** — Connect compatible pins, reject an invalid link, box-select and move nodes, then undo. Confirm hit testing and link endpoints remain aligned after zooming, panning and docking.
 
 ## Recording progress
 

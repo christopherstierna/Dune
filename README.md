@@ -1,6 +1,6 @@
 # Dune
 
-**Dune 1.4.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add 2D drawing, image processing, camera capture, text, audio recording and playback, data formats or extended math as needed.
+**Dune 1.5.0** is a C++23 application framework for native desktop apps. Open windows, handle input and run your own event loop. Add 2D drawing, image processing, camera capture, text, audio recording and playback, data formats or extended math as needed.
 
 [Developer guide](Documentation/README.md) · [API by name](Documentation/Reference/README.md) · [Build and link](Documentation/Guides/Build.md) · [Examples](Examples/README.md) · [Module guides](#choose-a-module) · [Platform status](Documentation/Development/Roadmap.md#native-evidence) · [Changelog](Documentation/Development/CHANGELOG.md)
 
@@ -73,7 +73,7 @@ Core and Window are always built. The four optional modules default to off. Enab
 | Target | Configure | Header and guides |
 | --- | --- | --- |
 | `Dune::Core` | Always | [Core.hpp](Include/Dune/Core.hpp) · [Timing and errors](Documentation/Modules/Core.md) · [Text editing](Documentation/Modules/TextBuffer.md) · [Values and animation](Documentation/Modules/Values.md) |
-| `Dune::Window` | Always | [Window.hpp](Include/Dune/Window.hpp) · [Windows and input](Documentation/Modules/Window.md) · [Native dialogs](Documentation/Modules/Window.md#native-dialogs) · [Custom frames](Documentation/Modules/Window.md#custom-window-hit-testing) · [Native graphics](Documentation/Guides/Interop.md) |
+| `Dune::Window` | Always | [Window.hpp](Include/Dune/Window.hpp) · [Windows and input](Documentation/Modules/Window.md) · [Desktop integration](Documentation/Modules/Window.md#desktop-integration) · [Native dialogs](Documentation/Modules/Window.md#native-dialogs) · [Custom frames](Documentation/Modules/Window.md#custom-window-hit-testing) · [Native graphics](Documentation/Guides/Interop.md) |
 | `Dune::DataFormats` | `DUNE_DATA_FORMATS` | [DataFormats.hpp](Include/Dune/DataFormats.hpp) · [JSON, YAML, TOML, CSV and TSV](Documentation/Modules/DataFormats.md) |
 | `Dune::Renderer` | `DUNE_RENDERER` | [Renderer.hpp](Include/Dune/Renderer.hpp) · [2D drawing](Documentation/Modules/Renderer.md) · [Image processing](Documentation/Modules/Renderer.md#cpu-image-processing) · [Webcams](Documentation/Modules/Camera.md) · [Fonts](Documentation/Modules/Renderer.md#system-fonts-and-font-picking) |
 | `Dune::Audio` | `DUNE_AUDIO` | [Audio.hpp](Include/Dune/Audio.hpp) · [Playback, mixing and streaming](Documentation/Modules/Audio.md) · [Microphones](Documentation/Modules/Audio.md#audio-input) · [Export](Documentation/Modules/AudioWriter.md) |
@@ -82,6 +82,16 @@ Core and Window are always built. The four optional modules default to off. Enab
 On Windows and Linux supply **stb** for Renderer and **miniaudio** for Audio. Linux text and font discovery use the optional Pango stack. macOS uses native frameworks. See [package requirements](Documentation/Guides/Build.md#automatic-backend-selection) and [renderer capabilities](Documentation/Backends/Renderer.md).
 
 Rendering defaults to Software. Use `dune::Renderer canvas{ window, dune::RendererBackend::Auto };` to try the platform GPU with software fallback. See [choosing a backend](Documentation/Modules/Renderer.md#choosing-a-backend) for runtime discovery and explicit selection.
+
+### Try the 1.5 desktop examples
+
+Run [Commands](Examples/Window/Commands.cpp) with two windows. Edit one note with Command+E or Ctrl+E. Switch windows and check Save in the File menu, the context menu and with Command+S or Ctrl+S. On X11 and Wayland use the shortcuts. See [desktop examples](Examples/README.md#desktop-integration) for appearance, notifications, tray icons and the extended clipboard.
+
+```sh
+cmake --preset core
+cmake --build --preset core --target DuneWindowCommands
+Build/Presets/core/Examples/DuneWindowCommands
+```
 
 ### Try the 1.4 native dialogs
 
@@ -135,7 +145,7 @@ Use [Camera](Documentation/Modules/Camera.md) to select a device or write a snap
 
 ## Development
 
-See the [1.1–1.4 roadmap](Documentation/Development/Roadmap.md#planned-releases) for implementation status and the [1.4 verification record](Documentation/Development/Roadmap.md#14-native-dialogs) for tested behavior and remaining desktop checks.
+See the [roadmap](Documentation/Development/Roadmap.md#planned-releases) for implementation status and the [1.5 verification record](Documentation/Development/Roadmap.md#15-desktop-application-integration) for remaining desktop checks. The next planned release covers [1.6 immediate-mode GUI](Documentation/Development/Roadmap.md#16-immediate-mode-gui).
 
 Run `cmake --preset all`, `cmake --build --preset all` and `ctest --preset all` to check all modules. Build the `DuneDocs` target with Doxygen available for the optional HTML reference. macOS has the broadest [native test coverage](Documentation/Development/Roadmap.md#native-evidence). Windows and Linux still need native validation.
 
